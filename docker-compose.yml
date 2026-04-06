@@ -1,0 +1,55 @@
+services:
+  dcs-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: dcs
+      POSTGRES_USER: dcs
+      POSTGRES_PASSWORD: changeme
+    ports:
+      - "5432:5432"
+    volumes:
+      - dcs_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dcs -d dcs"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  dcs-api:
+    build:
+      context: backend
+      dockerfile: src/DCS.Api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      POSTGRES_CONNECTION_STRING: "Host=dcs-db;Port=5432;Database=dcs;Username=dcs;Password=changeme"
+      CORS_ALLOWED_ORIGINS: "http://localhost:3000"
+      REVIEW_JOB_ENABLED: "false"
+    env_file:
+      - backend/.env
+    depends_on:
+      dcs-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  dcs-frontend:
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    env_file:
+      - frontend/.env.local
+    depends_on:
+      dcs-api:
+        condition: service_healthy
+
+volumes:
+  dcs_pgdata:

@@ -1,0 +1,427 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
+
+async function fetchWithAuth(path: string, options: RequestInit = {}): Promise<Response> {
+  // In production, the access token is obtained from MSAL
+  // For now, reads from a cookie/header set by the auth layer
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    credentials: 'include',
+  });
+  return response;
+}
+
+export type ConfidentialityLevel = 'public' | 'internal' | 'confidential' | 'restricted';
+export type DocumentState =
+  | 'draft' | 'inreview' | 'approved' | 'effective' | 'rejected' | 'obsolete' | 'archived';
+
+export interface CreateDocumentPayload {
+  documentCode?: string;
+  title: string;
+  categoryId: string;
+  departmentId: string;
+  confidentialityLevel: ConfidentialityLevel;
+  effectiveDate?: string;
+  reviewDueDate?: string;
+  retentionMonths?: number;
+  tags: string[];
+}
+
+export interface FileReferenceDto {
+  id: string;
+  fileName: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  storageProvider: string;
+  uploadedAt: string;
+}
+
+export interface DocumentVersionDetailDto {
+  id: string;
+  versionMajor: number;
+  versionMinor: number;
+  versionLabel: string;
+  state: string;
+  changeSummary: string | null;
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+  file: FileReferenceDto | null;
+}
+
+export interface DocumentDto {
+  id: string;
+  documentCode: string;
+  title: string;
+  state: DocumentState;
+  versionLabel: string | null;
+  categoryId: string;
+  categoryName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  ownerId: string;
+  ownerDisplayName: string;
+  confidentialityLevel: ConfidentialityLevel;
+  tags: string[];
+  effectiveDate: string | null;
+  reviewDueDate: string | null;
+  retentionExpiresAt: string | null;
+  activeVersion: DocumentVersionDetailDto | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentSummaryDto {
+  id: string;
+  documentCode: string;
+  title: string;
+  state: DocumentState;
+  versionLabel: string | null;
+  categoryId: string;
+  categoryName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  ownerId: string;
+  ownerDisplayName: string;
+  confidentialityLevel: ConfidentialityLevel;
+  reviewDueDate: string | null;
+  updatedAt: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface DocumentVersionDto {
+  id: string;
+  documentId: string;
+  versionMajor: number;
+  versionMinor: number;
+  versionLabel: string;
+  state: DocumentState;
+  changeSummary: string | null;
+  file: {
+    id: string;
+    fileName: string;
+    fileSizeBytes: number;
+    mimeType: string;
+    storageProvider: string;
+    uploadedAt: string;
+  } | null;
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface ApprovalRecordDto {
+  actorId: string;
+  actorDisplayName: string;
+  action: 'Approve' | 'Reject';
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface WorkflowStepInstanceDto {
+  stepOrder: number;
+  stepName: string;
+  requiredRole: string;
+  quorumType: string;
+  state: string;
+  approvals: ApprovalRecordDto[];
+}
+
+export interface WorkflowInstanceDto {
+  workflowInstanceId: string | null;
+  state: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  currentStepOrder: number | null;
+  steps: WorkflowStepInstanceDto[];
+}
+
+export interface WorkflowActionResultDto {
+  documentId: string;
+  versionId: string;
+  action: string;
+  stepAdvanced: boolean;
+  documentState: string;
+  message: string;
+}
+
+export const workflowApi = {
+  getWorkflow: async (
+    documentId: string,
+    versionId: string,
+    token: string
+  ): Promise<WorkflowInstanceDto | null> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/versions/${versionId}/workflow`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('Failed to load workflow');
+    return res.json();
+  },
+
+  submit: async (
+    documentId: string,
+    versionId: string,
+    submissionNote: string | undefined,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/versions/${versionId}/submit`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ submissionNote }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Submit failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+
+  approve: async (
+    documentId: string,
+    versionId: string,
+    comment: string | undefined,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/versions/${versionId}/approve`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ comment }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Approve failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+
+  reject: async (
+    documentId: string,
+    versionId: string,
+    reason: string,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/versions/${versionId}/reject`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Reject failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+
+  sendBack: async (
+    documentId: string,
+    versionId: string,
+    comment: string | undefined,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/versions/${versionId}/send-back`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ comment }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Send back failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+};
+
+export const documentsApi = {
+  create: async (payload: CreateDocumentPayload, token: string): Promise<DocumentDto> => {
+    const res = await fetch(`${API_BASE}/api/v1/documents`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Create document failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+
+  list: async (
+    params: Record<string, string | number | undefined>,
+    token: string
+  ): Promise<PaginatedResult<DocumentSummaryDto>> => {
+    const qs = new URLSearchParams(
+      Object.entries(params)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, String(v)])
+    ).toString();
+    const res = await fetch(`${API_BASE}/api/v1/documents?${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to list documents');
+    return res.json();
+  },
+
+  listVersions: async (documentId: string, token: string): Promise<{ items: DocumentVersionDto[]; totalCount: number }> => {
+    const res = await fetch(`${API_BASE}/api/v1/documents/${documentId}/versions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to list versions');
+    return res.json();
+  },
+
+  getById: async (id: string, token: string): Promise<DocumentDto> => {
+    const res = await fetch(`${API_BASE}/api/v1/documents/${id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Document not found');
+    return res.json();
+  },
+
+  uploadVersion: async (
+    documentId: string,
+    file: File,
+    versionType: 'major' | 'minor',
+    changeSummary: string | undefined,
+    token: string
+  ): Promise<DocumentVersionDto> => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('versionType', versionType);
+    if (changeSummary) form.append('changeSummary', changeSummary);
+
+    const res = await fetch(`${API_BASE}/api/v1/documents/${documentId}/versions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Upload failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+};
+
+// ─── Audit API ────────────────────────────────────────────────────────────────
+
+export interface AuditActorDto {
+  id: string | null;
+  displayName: string;
+}
+
+export interface AuditLogEntryDto {
+  id: string;
+  actor: AuditActorDto;
+  actionType: string;
+  resourceType: string;
+  resourceId: string;
+  beforeState: string | null;
+  afterState: string | null;
+  correlationId: string;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogFilters {
+  documentId?: string;
+  actorId?: string;
+  actionType?: string;
+  resourceType?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  sortDir?: 'asc' | 'desc';
+}
+
+export const auditApi = {
+  list: async (
+    filters: AuditLogFilters,
+    token: string
+  ): Promise<PaginatedResult<AuditLogEntryDto> & { totalCount: number }> => {
+    const params = Object.fromEntries(
+      Object.entries(filters).filter(([, v]) => v !== undefined)
+    );
+    const qs = new URLSearchParams(
+      Object.entries(params).map(([k, v]) => [k, String(v)])
+    ).toString();
+    const res = await fetch(`${API_BASE}/api/v1/audit?${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch audit log');
+    return res.json();
+  },
+
+  exportUrl: (filters: Omit<AuditLogFilters, 'page' | 'pageSize'>): string => {
+    const params = Object.fromEntries(
+      Object.entries(filters).filter(([, v]) => v !== undefined)
+    );
+    const qs = new URLSearchParams(
+      Object.entries(params).map(([k, v]) => [k, String(v)])
+    ).toString();
+    return `${API_BASE}/api/v1/audit/export?${qs}`;
+  },
+};
+
+export interface CategoryDto {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+}
+
+export interface DepartmentDto {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+}
+
+export const departmentsApi = {
+  list: async (token: string): Promise<DepartmentDto[]> => {
+    const res = await fetchWithAuth('/api/v1/departments', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch departments');
+    return res.json();
+  },
+};
+
+export const categoriesApi = {
+  list: async (token: string): Promise<CategoryDto[]> => {
+    const res = await fetchWithAuth('/api/v1/categories', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch categories');
+    return res.json();
+  },
+};
