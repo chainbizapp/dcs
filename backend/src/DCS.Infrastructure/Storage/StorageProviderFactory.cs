@@ -50,8 +50,8 @@ public class DelegatingStorageProvider : IFileStorageProvider
     private async Task<IFileStorageProvider> GetAsync(CancellationToken ct)
         => await _factory.GetActiveProviderAsync(ct);
 
-    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
-        => await (await GetAsync(ct)).UploadAsync(content, fileName, contentType, ct);
+    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default)
+        => await (await GetAsync(ct)).UploadAsync(content, fileName, contentType, prefix, ct);
 
     public async Task<Stream> DownloadAsync(string objectKey, CancellationToken ct = default)
         => await (await GetAsync(ct)).DownloadAsync(objectKey, ct);

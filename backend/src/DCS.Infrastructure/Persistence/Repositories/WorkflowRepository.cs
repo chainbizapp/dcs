@@ -103,6 +103,12 @@ public class WorkflowRepository : IWorkflowRepository
         return Task.CompletedTask;
     }
 
+    public async Task RemoveAllStepsAsync(Guid templateId, CancellationToken ct = default)
+    {
+        var steps = await _db.WorkflowSteps.Where(s => s.TemplateId == templateId).ToListAsync(ct);
+        _db.WorkflowSteps.RemoveRange(steps);
+    }
+
     public Task<bool> HasActiveUsageAsync(Guid templateId, CancellationToken ct = default)
         => _db.DocumentCategories.AnyAsync(c => c.WorkflowTemplateId == templateId, ct);
 }

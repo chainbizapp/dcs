@@ -13,7 +13,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Id).HasColumnName("id");
         builder.Property(u => u.EntraSubject).HasColumnName("entra_subject").HasMaxLength(255).IsRequired();
         builder.Property(u => u.DisplayName).HasColumnName("display_name").HasMaxLength(255).IsRequired();
+        builder.Property(u => u.Alias).HasColumnName("alias").HasMaxLength(255);
         builder.Property(u => u.Email).HasColumnName("email").HasMaxLength(255).IsRequired();
+        builder.Property(u => u.Position).HasColumnName("position").HasMaxLength(150);
+        builder.Property(u => u.PhoneNumber).HasColumnName("phone_number").HasMaxLength(50);
+        builder.Property(u => u.NotificationEmail).HasColumnName("notification_email").HasMaxLength(255);
         builder.Property(u => u.AccountType).HasColumnName("account_type").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(u => u.DepartmentId).HasColumnName("department_id");
         builder.Property(u => u.IsActive).HasColumnName("is_active").HasDefaultValue(true);

@@ -1,5 +1,6 @@
 using System.Reflection;
 using DCS.Application.Common.Behaviours;
+using DCS.Application.Documents;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,8 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(assembly);
+
+        services.AddScoped<WorkflowStepEvaluator>();
 
         return services;
     }

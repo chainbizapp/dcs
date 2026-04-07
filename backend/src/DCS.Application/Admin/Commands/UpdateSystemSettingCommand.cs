@@ -55,6 +55,7 @@ public class UpdateSystemSettingCommandHandler : IRequestHandler<UpdateSystemSet
             actionType:       "SYSTEM_SETTING_CHANGED",
             resourceType:     "system_setting",
             resourceId:       Guid.Empty,
+            resourceName:     request.Key,
             beforeState:      oldValue,
             afterState:       request.Value,
             correlationId:    _currentUser.CorrelationId,

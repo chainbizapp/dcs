@@ -12,6 +12,7 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Id).HasColumnName("id");
         builder.Property(r => r.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+        builder.Property(r => r.NormalizedName).HasColumnName("normalized_name").HasMaxLength(100).IsRequired();
         builder.Property(r => r.Description).HasColumnName("description");
         builder.Property(r => r.Permissions).HasColumnName("permissions")
             .HasColumnType("jsonb")

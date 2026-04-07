@@ -116,7 +116,7 @@ free_port() {
 }
 
 echo -e "${BOLD}[3/4] Freeing ports...${RESET}"
-free_port 5000
+free_port 5100
 free_port 3000
 echo ""
 
@@ -125,19 +125,33 @@ echo -e "${BOLD}[4/4] Starting services...${RESET}"
 echo ""
 
 # Backend
-echo -e "  ${MAGENTA}▶ Backend   → http://localhost:5000  (swagger: /swagger)${RESET}"
-echo -e "    Logs: ${LOG_DIR}/backend.log"
+echo -e "  ${MAGENTA}▶ Starting Backend...  (http://127.0.0.1:5100)${RESET}"
 (
   cd "$BACKEND_DIR" && \
   dotnet run --project src/DCS.Api/DCS.Api.csproj \
-    --urls "http://localhost:5000" \
+    --urls "http://127.0.0.1:5100" \
     2>&1
 ) > "$BACKEND_LOG" 2>&1 &
 BACKEND_PID=$!
 
+# Wait for Backend to be ready
+echo -ne "  ${YELLOW}⌛ Waiting for backend to initialize...${RESET}"
+MAX_WAIT=60
+COUNT=0
+while ! curl -s "http://127.0.0.1:5100/api/v1/documents" >/dev/null 2>&1; do
+  if [[ $COUNT -ge $MAX_WAIT ]]; then
+    echo -e "\n  ${RED}✗ Backend failed to start after ${MAX_WAIT} seconds.${RESET}"
+    exit 1
+  fi
+  sleep 1
+  ((COUNT++))
+  echo -ne "."
+done
+echo -e "\n  ${GREEN}✓ Backend is ready!${RESET}"
+echo ""
+
 # Frontend
-echo -e "  ${CYAN}▶ Frontend  → http://localhost:3000${RESET}"
-echo -e "    Logs: ${LOG_DIR}/frontend.log"
+echo -e "  ${CYAN}▶ Starting Frontend... (http://localhost:3000)${RESET}"
 (cd "$FRONTEND_DIR" && npm run dev 2>&1) > "$FRONTEND_LOG" 2>&1 &
 FRONTEND_PID=$!
 

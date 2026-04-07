@@ -8,6 +8,7 @@ using DCS.Domain.Enums;
 using DCS.Domain.Exceptions;
 using DCS.Domain.Interfaces.Repositories;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace DCS.Application.Documents.Commands.ApproveDocument;
 
@@ -20,8 +21,9 @@ public class ApproveDocumentCommandHandler : IRequestHandler<ApproveDocumentComm
     private readonly ICurrentUserService        _currentUser;
     private readonly INotificationService       _notifications;
     private readonly WorkflowStepEvaluator      _evaluator;
+    private readonly ILogger<ApproveDocumentCommandHandler> _log;
     private readonly IUnitOfWork               _uow;
-
+ 
     public ApproveDocumentCommandHandler(
         IDocumentRepository documents,
         IDocumentVersionRepository versions,
@@ -30,6 +32,7 @@ public class ApproveDocumentCommandHandler : IRequestHandler<ApproveDocumentComm
         ICurrentUserService currentUser,
         INotificationService notifications,
         WorkflowStepEvaluator evaluator,
+        ILogger<ApproveDocumentCommandHandler> log,
         IUnitOfWork uow)
     {
         _documents     = documents;
@@ -39,6 +42,7 @@ public class ApproveDocumentCommandHandler : IRequestHandler<ApproveDocumentComm
         _currentUser   = currentUser;
         _notifications = notifications;
         _evaluator     = evaluator;
+        _log           = log;
         _uow           = uow;
     }
 
@@ -68,12 +72,25 @@ public class ApproveDocumentCommandHandler : IRequestHandler<ApproveDocumentComm
                              ?? throw new DomainException("Current step definition not found.");
 
         // Check caller has required role (check permissions OR direct role membership)
+        var userId = _currentUser.UserId;
+        if (userId == Guid.Empty)
+        {
+            _log.LogWarning("Approval failed: current user identity not resolved.");
+            throw new UnauthorizedAccessException("Your user identity could not be resolved. Please ensure you are logged in.");
+        }
+
         var permissions = await GetPermissionsAsync(ct);
         bool hasRoleByPermission = HasRequiredRole(permissions);
-        bool hasRoleByMembership = await _users.UserHasRoleAsync(_currentUser.UserId, currentStepDef.RequiredRoleId, ct);
+        bool hasRoleByMembership = await _users.UserHasRoleAsync(userId, currentStepDef.RequiredRoleId, ct);
 
         if (!hasRoleByPermission && !hasRoleByMembership)
-            throw new UnauthorizedAccessException($"You must hold the '{currentStepDef.RequiredRole?.Name}' role to approve this step.");
+        {
+            var roleName = currentStepDef.RequiredRole?.Name ?? "Required Role";
+            _log.LogWarning("User {UserId} attempted to approve Step {Step} but lacks role '{Role}'. Permissions: {@Perms}", 
+                userId, stepInstance.StepOrder, roleName, permissions);
+            
+            throw new UnauthorizedAccessException($"You do not have permission to approve this step. Required role: '{roleName}'. (Current Permissions: [{string.Join(", ", permissions)}])");
+        }
 
         // Prevent duplicate approval
         var existingRecords = await _workflow.GetApprovalRecordsForStepAsync(stepInstance.Id, ct);

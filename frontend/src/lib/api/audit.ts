@@ -3,16 +3,19 @@ import type { PaginatedResult } from './documents';
 
 export interface AuditLogEntryDto {
   id: string;
-  actorId: string | null;
-  actorDisplayName: string | null;
+  actor: {
+    id: string | null;
+    displayName: string;
+  };
   actionType: string;
   resourceType: string;
   resourceId: string;
+  resourceName: string | null;
   beforeState: string | null;
   afterState: string | null;
   ipAddress: string | null;
   correlationId: string | null;
-  occurredAt: string;
+  createdAt: string;
 }
 
 export interface AuditListParams {

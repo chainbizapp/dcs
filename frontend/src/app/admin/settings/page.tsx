@@ -2,31 +2,27 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useMsal } from '@azure/msal-react';
-import { apiScope } from '@/lib/msal-config';
+import { Header } from '@/components/shared/Header';
+import { acquireToken } from '@/lib/msal-config';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
 interface SettingDto { key: string; value: string; description: string | null; }
 
 export default function AdminSettingsPage() {
-  const { instance, accounts } = useMsal();
   const [settings, setSettings] = useState<SettingDto[]>([]);
+  const [token, setToken]       = useState('');
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState<string | null>(null);
   const [editing, setEditing]   = useState<Record<string, string>>({});
   const [saving, setSaving]     = useState<string | null>(null);
 
-  const getToken = async () => {
-    const result = await instance.acquireTokenSilent({ scopes: [apiScope], account: accounts[0] });
-    return result.accessToken;
-  };
-
   const fetchSettings = async () => {
     try {
-      const token = await getToken();
+      const t = await acquireToken();
+      setToken(t);
       const res = await fetch(`${API_BASE}/api/v1/admin/settings`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${t}` },
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       const data: SettingDto[] = await res.json();
@@ -44,10 +40,10 @@ export default function AdminSettingsPage() {
   const handleSave = async (key: string) => {
     setSaving(key);
     try {
-      const token = await getToken();
+      const t = await acquireToken();
       const res = await fetch(`${API_BASE}/api/v1/admin/settings/${encodeURIComponent(key)}`, {
         method:  'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
         body:    JSON.stringify({ value: editing[key] }),
       });
       if (!res.ok) {
@@ -63,13 +59,25 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
+    <main className="min-h-screen bg-gray-50 flex flex-col">
+      <Header token={token} />
+      
+      {/* Sub-Header: Secondary Navigation */}
+      <div className="bg-white border-b border-gray-100 px-6 py-3 shadow-sm z-0">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <h1 className="text-xl font-bold text-gray-900">System Settings</h1>
-          <Link href="/admin" className="text-sm text-blue-600 hover:underline">← Admin</Link>
+          <div className="flex items-center gap-3">
+            <Link href="/admin" className="text-gray-400 hover:text-gray-600 transition-colors">
+              <span className="text-lg">←</span>
+            </Link>
+            <div>
+              <h1 className="text-sm font-bold text-gray-900 leading-tight">System Settings</h1>
+              <p className="text-[10px] text-gray-400 uppercase tracking-tight font-semibold">
+                Administration
+              </p>
+            </div>
+          </div>
         </div>
-      </header>
+      </div>
 
       <div className="max-w-3xl mx-auto px-6 py-8">
         {error && (

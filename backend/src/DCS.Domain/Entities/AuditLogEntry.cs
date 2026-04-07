@@ -8,6 +8,7 @@ public class AuditLogEntry
     public string ActionType { get; private set; } = default!;
     public string ResourceType { get; private set; } = default!;
     public Guid ResourceId { get; private set; }
+    public string? ResourceName { get; private set; }
     public string? BeforeState { get; private set; }
     public string? AfterState { get; private set; }
     public string CorrelationId { get; private set; } = default!;
@@ -23,6 +24,7 @@ public class AuditLogEntry
         string actionType,
         string resourceType,
         Guid resourceId,
+        string? resourceName,
         string? beforeState,
         string? afterState,
         string correlationId,
@@ -38,6 +40,7 @@ public class AuditLogEntry
             ActionType       = actionType,
             ResourceType     = resourceType,
             ResourceId       = resourceId,
+            ResourceName     = resourceName,
             BeforeState      = beforeState,
             AfterState       = afterState,
             CorrelationId    = correlationId,

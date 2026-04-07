@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:5100';
 
 async function fetchWithAuth(path: string, options: RequestInit = {}): Promise<Response> {
   // In production, the access token is obtained from MSAL
@@ -9,7 +9,7 @@ async function fetchWithAuth(path: string, options: RequestInit = {}): Promise<R
       'Content-Type': 'application/json',
       ...options.headers,
     },
-    credentials: 'include',
+    // credentials: 'include',
   });
   return response;
 }
@@ -36,6 +36,7 @@ export interface FileReferenceDto {
   fileSizeBytes: number;
   mimeType: string;
   storageProvider: string;
+  role: 'source' | 'reviewcopy';
   uploadedAt: string;
 }
 
@@ -49,7 +50,10 @@ export interface DocumentVersionDetailDto {
   createdById: string;
   createdByName: string;
   createdAt: string;
+  /** PDF review copy — what approvers see. Null until submitted for review. */
   file: FileReferenceDto | null;
+  /** Original source file (.docx). Only shown to document owner and admins. */
+  sourceFile: FileReferenceDto | null;
 }
 
 export interface DocumentDto {
@@ -70,6 +74,7 @@ export interface DocumentDto {
   reviewDueDate: string | null;
   retentionExpiresAt: string | null;
   activeVersion: DocumentVersionDetailDto | null;
+  metadata: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }
@@ -109,14 +114,10 @@ export interface DocumentVersionDto {
   versionLabel: string;
   state: DocumentState;
   changeSummary: string | null;
-  file: {
-    id: string;
-    fileName: string;
-    fileSizeBytes: number;
-    mimeType: string;
-    storageProvider: string;
-    uploadedAt: string;
-  } | null;
+  /** PDF review copy — what approvers see. */
+  file: FileReferenceDto | null;
+  /** Original source file (.docx). */
+  sourceFile: FileReferenceDto | null;
   createdById: string;
   createdByName: string;
   createdAt: string;
@@ -156,6 +157,87 @@ export interface WorkflowActionResultDto {
   documentState: string;
   message: string;
 }
+
+export interface DashboardSection<T> {
+  count: number;
+  items: T[];
+}
+
+export interface PendingApprovalItemDto {
+  documentId: string;
+  documentCode: string;
+  title: string;
+  versionLabel: string;
+  submittedAt: string;
+  submittedBy: { id: string; displayName: string };
+}
+
+export interface ReviewDueItemDto {
+  documentId: string;
+  documentCode: string;
+  title: string;
+  reviewDueDate: string;
+}
+
+export interface RecentlyUpdatedItemDto {
+  documentId: string;
+  documentCode: string;
+  title: string;
+  state: string;
+  updatedAt: string;
+}
+
+export interface ExpiringRetentionItemDto {
+  documentId: string;
+  documentCode: string;
+  title: string;
+  retentionExpiresAt: string;
+}
+
+export interface DashboardDto {
+  pendingApprovals: DashboardSection<PendingApprovalItemDto>;
+  reviewsDueSoon: DashboardSection<ReviewDueItemDto>;
+  recentlyUpdated: DashboardSection<RecentlyUpdatedItemDto>;
+  expiringRetention: DashboardSection<ExpiringRetentionItemDto>;
+}
+
+export const usersApi = {
+  getMe: async (token: string) => {
+    const res = await fetchWithAuth('/api/v1/users/me', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to load profile');
+    return await res.json() as { id: string; displayName: string; alias: string | null; permissions: string[] };
+  }
+};
+
+export const adminApi = {
+  updateUser: async (
+    userId: string,
+    payload: { position: string; phoneNumber?: string; notificationEmail?: string; departmentId?: string, alias?: string },
+    token: string
+  ) => {
+    const res = await fetch(`${API_BASE}/api/v1/admin/users/${userId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('Failed to update user details');
+  },
+};
+
+export const dashboardApi = {
+  getSummary: async (token: string): Promise<DashboardDto> => {
+    const res = await fetch(`${API_BASE}/api/v1/dashboard`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch dashboard data');
+    return res.json();
+  },
+};
 
 export const workflowApi = {
   getWorkflow: async (
@@ -255,6 +337,47 @@ export const workflowApi = {
     }
     return res.json();
   },
+
+  markEffective: async (
+    documentId: string,
+    versionId: string,
+    note: string | undefined,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/mark-effective`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ versionId, note }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Mark effective failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
+
+  markObsolete: async (
+    documentId: string,
+    reason: string,
+    token: string
+  ): Promise<WorkflowActionResultDto> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/documents/${documentId}/mark-obsolete`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason }),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Mark obsolete failed'), { status: res.status, data: err });
+    }
+    return res.json();
+  },
 };
 
 export const documentsApi = {
@@ -311,23 +434,38 @@ export const documentsApi = {
     file: File,
     versionType: 'major' | 'minor',
     changeSummary: string | undefined,
-    token: string
+    pdfFile?: File,
+    token?: string
   ): Promise<DocumentVersionDto> => {
-    const form = new FormData();
-    form.append('file', file);
-    form.append('versionType', versionType);
-    if (changeSummary) form.append('changeSummary', changeSummary);
+    const formData = new FormData();
+    formData.append('file', file);
+    if (pdfFile) {
+      formData.append('pdfFile', pdfFile);
+    }
+    formData.append('versionType', versionType);
+    if (changeSummary) formData.append('changeSummary', changeSummary);
 
     const res = await fetch(`${API_BASE}/api/v1/documents/${documentId}/versions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: form,
+      body: formData,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw Object.assign(new Error('Upload failed'), { status: res.status, data: err });
     }
     return res.json();
+  },
+
+  delete: async (documentId: string, token: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/api/v1/documents/${documentId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Delete failed'), { status: res.status, data: err });
+    }
   },
 };
 
@@ -344,6 +482,7 @@ export interface AuditLogEntryDto {
   actionType: string;
   resourceType: string;
   resourceId: string;
+  resourceName: string | null;
   beforeState: string | null;
   afterState: string | null;
   correlationId: string;
@@ -422,6 +561,49 @@ export const categoriesApi = {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) throw new Error('Failed to fetch categories');
+    return res.json();
+  },
+};
+
+export const externalApi = {
+  ingest: async (
+    file: File,
+    payload: {
+      title: string;
+      categoryId: string;
+      departmentId?: string;
+      documentCode?: string;
+      confidentialityLevel?: string;
+      tags?: string[];
+      metadata?: Record<string, string>;
+      retentionMonths?: number;
+    },
+    token: string
+  ): Promise<DocumentDto> => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('title', payload.title);
+    form.append('categoryId', payload.categoryId);
+    if (payload.departmentId) form.append('departmentId', payload.departmentId);
+    if (payload.documentCode) form.append('documentCode', payload.documentCode);
+    if (payload.confidentialityLevel) form.append('confidentialityLevel', payload.confidentialityLevel);
+    if (payload.tags) {
+      payload.tags.forEach(tag => form.append('tags', tag));
+    }
+    if (payload.metadata) {
+      form.append('metadataJson', JSON.stringify(payload.metadata));
+    }
+    if (payload.retentionMonths) form.append('retentionMonths', payload.retentionMonths.toString());
+
+    const res = await fetch(`${API_BASE}/api/v1/external/ingest`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error('Ingestion failed'), { status: res.status, data: err });
+    }
     return res.json();
   },
 };

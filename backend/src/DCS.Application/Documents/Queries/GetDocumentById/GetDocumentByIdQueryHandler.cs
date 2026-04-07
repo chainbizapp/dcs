@@ -27,8 +27,15 @@ public class GetDocumentByIdQueryHandler : IRequestHandler<GetDocumentByIdQuery,
         if (document is null)
             return null;
 
-        // Apply confidentiality access check — return null (→ 404) to prevent enumeration
-        var maxLevel = await _users.GetUserMaxConfidentialityLevelAsync(_currentUser.UserId, ct);
+        var userId = _currentUser.UserId;
+
+        // Document owners always have full access to their own documents,
+        // matching the list query's "d.OwnerId == callerUserId" owner exception.
+        if (document.OwnerId == userId)
+            return DocumentMapper.ToDto(document);
+
+        // Confidentiality access check — return null (→ 404) to prevent enumeration
+        var maxLevel = await _users.GetUserMaxConfidentialityLevelAsync(userId, ct);
         if (!IsAccessible(document.ConfidentialityLevel, maxLevel))
             return null;
 
@@ -36,7 +43,7 @@ public class GetDocumentByIdQueryHandler : IRequestHandler<GetDocumentByIdQuery,
         var permissions = _currentUser.Permissions;
         if (!permissions.Contains("admin:all") && !permissions.Contains("cross_department"))
         {
-            var caller = await _users.GetByIdAsync(_currentUser.UserId, ct);
+            var caller = await _users.GetByIdAsync(userId, ct);
             if (caller?.DepartmentId is not null
                 && document.DepartmentId is not null
                 && document.DepartmentId != caller.DepartmentId)

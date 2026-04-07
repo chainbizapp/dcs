@@ -2,6 +2,7 @@ using DCS.Application.Common.Exceptions;
 using DCS.Application.Documents.DTOs;
 using DCS.Application.Interfaces;
 using DCS.Domain.Entities;
+using DCS.Domain.Enums;
 using DCS.Domain.Exceptions;
 using DCS.Domain.Interfaces.Repositories;
 using MediatR;
@@ -51,7 +52,7 @@ public class UploadVersionCommandHandler : IRequestHandler<UploadVersionCommand,
 
         // Upload to storage first — if this fails nothing is persisted
         var uploadResult = await _storage.UploadAsync(
-            request.FileContent, request.FileName, request.ContentType, ct);
+            request.FileContent, request.FileName, request.ContentType, document.DocumentCode, ct);
 
         // Persist version + file reference atomically
         var version = DocumentVersion.Create(request.DocumentId, major, minor, request.ChangeSummary, userId);
@@ -65,15 +66,41 @@ public class UploadVersionCommandHandler : IRequestHandler<UploadVersionCommand,
             uploadResult.FileSizeBytes,
             uploadResult.MimeType,
             uploadResult.ChecksumSha256,
-            userId);
+            userId,
+            FileRole.Source);
 
         await _fileRefs.AddAsync(fileRef, ct);
+        
+        // Handle optional PDF review copy if provided
+        if (request.PdfFileContent is not null && !string.IsNullOrEmpty(request.PdfFileName))
+        {
+            var pdfResult = await _storage.UploadAsync(
+                request.PdfFileContent, 
+                request.PdfFileName, 
+                request.PdfContentType ?? "application/pdf", 
+                document.DocumentCode,
+                ct);
+
+            var pdfRef = FileReference.Create(
+                version.Id,
+                pdfResult.StorageProvider,
+                pdfResult.ObjectKey,
+                pdfResult.FileName,
+                pdfResult.FileSizeBytes,
+                pdfResult.MimeType,
+                pdfResult.ChecksumSha256,
+                userId,
+                FileRole.ReviewCopy);
+
+            await _fileRefs.AddAsync(pdfRef, ct);
+        }
+
         await _uow.SaveChangesAsync(ct);
 
         var creator = await _users.GetByIdAsync(userId, ct);
 
         // Reload the version with file references so the DTO is complete
         var savedVersion = await _versions.GetByIdAsync(version.Id, ct) ?? version;
-        return DocumentMapper.ToVersionDto(savedVersion, creator?.DisplayName ?? string.Empty);
+        return DocumentMapper.ToVersionDto(savedVersion, creator?.DisplayName ?? string.Empty, document.DocumentCode, document.Title);
     }
 }

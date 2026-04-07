@@ -66,7 +66,7 @@ try
 
     // ─── CORS ────────────────────────────────────────────────────────────────
     var corsOrigins = builder.Configuration
-        .GetValue<string>("CORS_ALLOWED_ORIGINS", "http://localhost:3000")!
+        .GetValue<string>("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")!
         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     builder.Services.AddCors(opts =>

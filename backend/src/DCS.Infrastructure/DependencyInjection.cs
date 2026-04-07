@@ -10,6 +10,7 @@ using DCS.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace DCS.Infrastructure;
 
@@ -22,8 +23,12 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("Default")
             ?? throw new InvalidOperationException("Connection string 'Default' is not configured.");
 
+        var dataSource = new NpgsqlDataSourceBuilder(connectionString)
+            .EnableDynamicJson()
+            .Build();
+
         services.AddDbContext<DcsDbContext>(options =>
-            options.UseNpgsql(connectionString,
+            options.UseNpgsql(dataSource,
                 npgsql => npgsql.MigrationsAssembly("DCS.Infrastructure")));
 
         // Repositories
@@ -56,13 +61,20 @@ public static class DependencyInjection
         // Services
         services.AddScoped<INotificationService, NotificationService>();
 
+        // Document conversion (Gotenberg → LibreOffice headless)
+        var gotenbergUrl = configuration["Gotenberg:BaseUrl"] ?? "http://localhost:3000";
+        services.AddHttpClient<IDocumentConversionService, GotenbergConversionService>(client =>
+        {
+            client.BaseAddress = new Uri(gotenbergUrl);
+            client.Timeout     = TimeSpan.FromMinutes(2);
+        });
+
         // Application domain services
-        services.AddScoped<WorkflowStepEvaluator>();
-
         services.AddScoped<DataSeeder>();
-
+        services.AddScoped<MandatoryDocumentSeeder>();
         // Background jobs
         services.AddHostedService<ReviewReminderJob>();
+        services.AddHostedService<DailyDigestJob>();
 
         return services;
     }

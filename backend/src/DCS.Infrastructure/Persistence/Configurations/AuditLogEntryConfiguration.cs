@@ -16,6 +16,7 @@ public class AuditLogEntryConfiguration : IEntityTypeConfiguration<AuditLogEntry
         builder.Property(a => a.ActionType).HasColumnName("action_type").HasMaxLength(100).IsRequired();
         builder.Property(a => a.ResourceType).HasColumnName("resource_type").HasMaxLength(100).IsRequired();
         builder.Property(a => a.ResourceId).HasColumnName("resource_id").IsRequired();
+        builder.Property(a => a.ResourceName).HasColumnName("resource_name").HasMaxLength(500);
         builder.Property(a => a.BeforeState).HasColumnName("before_state").HasColumnType("jsonb");
         builder.Property(a => a.AfterState).HasColumnName("after_state").HasColumnType("jsonb");
         builder.Property(a => a.CorrelationId).HasColumnName("correlation_id").HasMaxLength(64).IsRequired();

@@ -2,6 +2,8 @@ using System.Text.Json;
 using DCS.Application.Common.Exceptions;
 using DCS.Domain.Exceptions;
 using FluentValidation;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Hosting;
 
 namespace DCS.Api.Middleware;
 
@@ -61,10 +63,23 @@ public class GlobalExceptionMiddleware
         catch (Exception ex)
         {
             var correlationId = context.Items["CorrelationId"]?.ToString() ?? "unknown";
-            _log.LogError(ex, "Unhandled exception [CorrelationId={CorrelationId}]", correlationId);
+            
+            // Log full exception with stack trace
+            _log.LogError(ex, "Unhandled exception [CorrelationId={CorrelationId}]: {Message}", 
+                correlationId, ex.Message);
+
+            var message = "An unexpected error occurred.";
+            
+            // In development, provide the exception message for easier troubleshooting
+            var env = context.RequestServices.GetService<IWebHostEnvironment>();
+            if (env?.IsDevelopment() == true)
+            {
+                message += $" Details: {ex.Message}";
+            }
+
             await WriteErrorAsync(context, StatusCodes.Status500InternalServerError,
                 "Internal Server Error",
-                [$"An unexpected error occurred. CorrelationId: {correlationId}"]);
+                [$"{message} CorrelationId: {correlationId}"]);
         }
     }
 

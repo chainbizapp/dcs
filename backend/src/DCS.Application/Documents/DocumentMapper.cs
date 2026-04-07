@@ -28,6 +28,7 @@ public static class DocumentMapper
             d.ReviewDueDate,
             d.RetentionExpiresAt,
             activeVer,
+            d.Metadata ?? new Dictionary<string, string>(),
             d.CreatedAt,
             d.UpdatedAt);
     }
@@ -53,7 +54,8 @@ public static class DocumentMapper
 
     public static DocumentVersionDetailDto ToVersionDetailDto(DocumentVersion v)
     {
-        var file = v.FileReferences?.FirstOrDefault();
+        var reviewCopy = v.FileReferences?.FirstOrDefault(f => f.Role == DCS.Domain.Enums.FileRole.ReviewCopy);
+        var source     = v.FileReferences?.FirstOrDefault(f => f.Role == DCS.Domain.Enums.FileRole.Source);
         return new DocumentVersionDetailDto(
             v.Id,
             v.VersionMajor,
@@ -64,21 +66,26 @@ public static class DocumentMapper
             v.CreatedBy,
             string.Empty, // hydrated by query handler
             v.CreatedAt,
-            file is not null ? ToFileDto(file) : null);
+            reviewCopy is not null ? ToFileDto(reviewCopy) : null,
+            source     is not null ? ToFileDto(source)     : null);
     }
 
-    public static DocumentVersionDto ToVersionDto(DocumentVersion v, string createdByName)
+    public static DocumentVersionDto ToVersionDto(DocumentVersion v, string createdByName, string documentCode, string title)
     {
-        var file = v.FileReferences?.FirstOrDefault();
+        var reviewCopy = v.FileReferences?.FirstOrDefault(f => f.Role == DCS.Domain.Enums.FileRole.ReviewCopy);
+        var source     = v.FileReferences?.FirstOrDefault(f => f.Role == DCS.Domain.Enums.FileRole.Source);
         return new DocumentVersionDto(
             v.Id,
             v.DocumentId,
+            documentCode,
+            title,
             v.VersionMajor,
             v.VersionMinor,
             v.VersionLabel,
             v.State.ToString().ToLowerInvariant(),
             v.ChangeSummary,
-            file is not null ? ToFileDto(file) : null,
+            reviewCopy is not null ? ToFileDto(reviewCopy) : null,
+            source     is not null ? ToFileDto(source)     : null,
             v.CreatedBy,
             createdByName,
             v.CreatedAt);
@@ -87,8 +94,10 @@ public static class DocumentMapper
     public static FileReferenceDto ToFileDto(FileReference f) => new(
         f.Id,
         f.FileName,
+        f.ObjectKey,
         f.FileSizeBytes,
         f.MimeType,
         f.StorageProvider.ToString().ToLowerInvariant(),
+        f.Role.ToString().ToLowerInvariant(),
         f.UploadedAt);
 }

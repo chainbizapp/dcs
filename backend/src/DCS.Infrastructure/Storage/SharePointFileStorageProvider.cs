@@ -22,8 +22,7 @@ public class SharePointFileStorageProvider : IFileStorageProvider
         _log    = log;
     }
 
-    public async Task<FileUploadResult> UploadAsync(
-        Stream content, string fileName, string contentType, CancellationToken ct = default)
+    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default)
     {
         // TODO: Implement using Microsoft.Graph DriveItem upload API
         // var siteUrl  = _config["Storage:SharePoint:SiteUrl"];

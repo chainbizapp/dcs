@@ -20,10 +20,12 @@ public record DocumentDto(
     DateOnly? ReviewDueDate,
     DateOnly? RetentionExpiresAt,
     DocumentVersionDetailDto? ActiveVersion,
+    Dictionary<string, string> Metadata,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt) : IAuditableResult
+    DateTimeOffset UpdatedAt) : DCS.Application.Common.Behaviours.IAuditableResult
 {
-    Guid IAuditableResult.AuditResourceId => Id;
+    Guid DCS.Application.Common.Behaviours.IAuditableResult.AuditResourceId => Id;
+    string? DCS.Application.Common.Behaviours.IAuditableResult.AuditResourceName => $"{DocumentCode} - {Title}";
 }
 
 public record DocumentVersionDetailDto(
@@ -36,14 +38,19 @@ public record DocumentVersionDetailDto(
     Guid CreatedById,
     string CreatedByName,
     DateTimeOffset CreatedAt,
-    FileReferenceDto? File);
+    /// <summary>The PDF review copy — what approvers see. Null until submitted for review.</summary>
+    FileReferenceDto? File,
+    /// <summary>The original source file (.docx). Only shown to document owner and admins.</summary>
+    FileReferenceDto? SourceFile);
 
 public record FileReferenceDto(
     Guid Id,
     string FileName,
+    string ObjectKey,
     long FileSizeBytes,
     string MimeType,
     string StorageProvider,
+    string Role,
     DateTimeOffset UploadedAt);
 
 public record DocumentSummaryDto(

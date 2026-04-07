@@ -101,4 +101,14 @@ public class UserRepository : IUserRepository
 
     public Task<bool> UserHasRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default)
         => _db.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.RoleId == roleId, ct);
+
+    public async Task<IReadOnlyList<User>> GetActiveUsersByDepartmentAsync(Guid departmentId, CancellationToken ct = default)
+        => await _db.Users
+                    .Where(u => u.IsActive && u.DepartmentId == departmentId)
+                    .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<User>> GetAllActiveUsersAsync(CancellationToken ct = default)
+        => await _db.Users
+                    .Where(u => u.IsActive)
+                    .ToListAsync(ct);
 }

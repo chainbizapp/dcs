@@ -1,12 +1,20 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Header } from '@/components/shared/Header';
+import { acquireToken } from '@/lib/msal-config';
 
 const adminSections = [
   {
     href:  '/admin/categories',
     title: 'Document Categories',
     desc:  'Create and manage document categories and workflow template assignments',
+  },
+  {
+    href:  '/admin/workflows',
+    title: 'Workflow Templates',
+    desc:  'Define multi-step approval workflows and assign them to document categories',
   },
   {
     href:  '/admin/users',
@@ -21,17 +29,15 @@ const adminSections = [
 ];
 
 export default function AdminHomePage() {
+  const [token, setToken] = useState('');
+
+  useEffect(() => {
+    acquireToken().then(setToken).catch(console.error);
+  }, []);
+
   return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Administration</h1>
-            <p className="text-xs text-gray-500">System configuration — SystemAdministrator only</p>
-          </div>
-          <Link href="/" className="text-sm text-blue-600 hover:underline">← Dashboard</Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-gray-50 flex flex-col">
+      <Header token={token} />
 
       <div className="max-w-4xl mx-auto px-6 py-10">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

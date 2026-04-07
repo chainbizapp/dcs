@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { auditApi, AuditLogEntryDto, AuditLogFilters } from '@/lib/api-client';
 import { AuditLogTable } from '@/components/audit/AuditLogTable';
 import { Pagination } from '@/components/shared/Pagination';
+import { Header } from '@/components/shared/Header';
+import { acquireToken } from '@/lib/msal-config';
 
-const DEV_TOKEN  = 'dev-token';
 const API_BASE   = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 const PAGE_SIZE  = 50;
 
@@ -22,6 +23,7 @@ export default function AuditLogPage() {
   const [entries,    setEntries]    = useState<AuditLogEntryDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page,       setPage]       = useState(1);
+  const [token,      setToken]      = useState('');
   const [loading,    setLoading]    = useState(true);
   const [error,      setError]      = useState<string | null>(null);
 
@@ -50,13 +52,16 @@ export default function AuditLogPage() {
 
     (async () => {
       try {
-        const data = await auditApi.list(buildFilters(), DEV_TOKEN);
-        if (!cancelled) {
-          setEntries(data.items ?? []);
-          setTotalCount(data.totalCount ?? 0);
-        }
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load audit log');
+        const t = await acquireToken();
+        if (cancelled) return;
+        setToken(t);
+        const result = await auditApi.list(buildFilters(), t);
+        if (cancelled) return;
+        setEntries(result.items ?? []);
+        setTotalCount(result.totalCount ?? 0);
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Failed to load audit logs');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -75,39 +80,35 @@ export default function AuditLogPage() {
     setPage(1);
   }
 
-  const exportFilters: AuditLogFilters = {
-    documentId:   documentId   || undefined,
-    actorId:      actorId      || undefined,
-    actionType:   actionType   || undefined,
-    resourceType: resourceType || undefined,
-    from:         from         || undefined,
-    to:           to           || undefined,
-  };
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/documents" className="text-gray-400 hover:text-gray-600">← Documents</Link>
-          <h1 className="text-lg font-semibold text-gray-900">Audit Log</h1>
-        </div>
-        <a
-          href={`${API_BASE}/api/v1/audit/export?${new URLSearchParams(
-            Object.fromEntries(
-              Object.entries(exportFilters).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])
-            )
-          ).toString()}`}
-          className="text-sm bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded hover:bg-gray-50"
-          download
-        >
-          Export CSV
-        </a>
-      </header>
+    <main className="min-h-screen bg-gray-50 flex flex-col">
+      <Header token={token} />
 
-      <main className="max-w-7xl mx-auto px-6 py-6">
+      <div className="max-w-7xl mx-auto px-6 py-8 w-full flex-1">
+        {/* Header Section */}
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Audit Log</h1>
+            <p className="text-sm text-gray-500">Track all system activities and document metadata changes</p>
+          </div>
+          <div className="flex gap-2">
+            <a
+              href={`${API_BASE}/api/v1/audit/export?${new URLSearchParams(
+                Object.entries(buildFilters())
+                  .filter(([, v]) => v !== undefined)
+                  .map(([k, v]) => [k, String(v)])
+              ).toString()}&access_token=${token}`}
+              className="px-4 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Export CSV
+            </a>
+          </div>
+        </div>
+
         {/* Filters */}
-        <div className="bg-white border rounded-lg p-4 mb-4">
+        <div className="bg-white border rounded-lg p-4 mb-6 shadow-sm">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6 mb-3">
             <input
               type="text"
@@ -160,22 +161,24 @@ export default function AuditLogPage() {
         </div>
 
         {error && (
-          <div className="p-3 mb-4 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+          <div className="p-4 mb-6 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
             {error}
           </div>
         )}
 
-        {/* Summary */}
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-sm text-gray-500">
-            {loading ? 'Loading…' : `${totalCount.toLocaleString()} entries`}
+        {/* Summary & Table */}
+        <div className="flex items-center justify-between mb-4">
+          <p className="text-sm text-gray-500 font-medium">
+            {loading ? 'Fetching logs…' : `Showing ${entries.length} of ${totalCount.toLocaleString()} entries`}
           </p>
         </div>
 
-        <AuditLogTable entries={entries} loading={loading} />
+        <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
+          <AuditLogTable entries={entries} loading={loading} />
+        </div>
 
         {!loading && totalCount > PAGE_SIZE && (
-          <div className="mt-4">
+          <div className="mt-8">
             <Pagination
               page={page}
               totalPages={Math.ceil(totalCount / PAGE_SIZE)}
@@ -185,7 +188,7 @@ export default function AuditLogPage() {
             />
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }

@@ -59,18 +59,19 @@ public class UserProvisioningMiddleware
                 else
                 {
                     // Ensure existing users have the System Administrator role (self-repair for dev/admins)
-                    var isAdmin = await db.UserRoles.AnyAsync(ur => ur.UserId == user.Id && ur.Role.Name == "System Administrator");
+                    // Use a more robust check that doesn't rely on eager loading of Role property
+                    var isAdmin = await db.UserRoles.AnyAsync(ur => ur.UserId == user.Id && ur.Role.NormalizedName == "SYSTEM ADMINISTRATOR");
                     if (!isAdmin)
                     {
                         var adminRole = await db.Roles
                             .IgnoreQueryFilters()
-                            .FirstOrDefaultAsync(r => r.Name == "System Administrator");
+                            .FirstOrDefaultAsync(r => r.NormalizedName == "SYSTEM ADMINISTRATOR");
                         
                         if (adminRole is not null)
                         {
                             var userRole = UserRole.Create(user.Id, adminRole.Id, user.Id);
                             await db.UserRoles.AddAsync(userRole);
-                            log.LogInformation("Assigned System Administrator role to user {Sub} (Auto-repair)", sub);
+                            log.LogInformation("Assigned System Administrator role to user {Email} (Auto-repair)", email);
                         }
                     }
                 }
@@ -80,6 +81,7 @@ public class UserProvisioningMiddleware
                 // Cache database permissions in HttpContext.Items for the CurrentUserService to pick up
                 var perms = await userRepo.GetUserPermissionsAsync(user.Id);
                 context.Items["UserPermissions"] = perms;
+                log.LogInformation("User {Email} permissions: {Perms}", email, string.Join(", ", perms));
             }
         }
 

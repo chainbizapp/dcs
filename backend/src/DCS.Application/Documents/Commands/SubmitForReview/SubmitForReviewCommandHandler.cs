@@ -8,6 +8,7 @@ using DCS.Domain.Enums;
 using DCS.Domain.Exceptions;
 using DCS.Domain.Interfaces.Repositories;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace DCS.Application.Documents.Commands.SubmitForReview;
 
@@ -15,28 +16,40 @@ public class SubmitForReviewCommandHandler : IRequestHandler<SubmitForReviewComm
 {
     private readonly IDocumentRepository        _documents;
     private readonly IDocumentVersionRepository _versions;
+    private readonly IFileReferenceRepository   _fileRefs;
     private readonly IWorkflowRepository        _workflow;
     private readonly ICurrentUserService        _currentUser;
     private readonly INotificationService       _notifications;
-    private readonly IPublisher                _publisher;
-    private readonly IUnitOfWork               _uow;
+    private readonly IPublisher                 _publisher;
+    private readonly IUnitOfWork                _uow;
+    private readonly IFileStorageProvider       _storage;
+    private readonly IDocumentConversionService _conversion;
+    private readonly ILogger<SubmitForReviewCommandHandler> _logger;
 
     public SubmitForReviewCommandHandler(
         IDocumentRepository documents,
         IDocumentVersionRepository versions,
+        IFileReferenceRepository fileRefs,
         IWorkflowRepository workflow,
         ICurrentUserService currentUser,
         INotificationService notifications,
         IPublisher publisher,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        IFileStorageProvider storage,
+        IDocumentConversionService conversion,
+        ILogger<SubmitForReviewCommandHandler> logger)
     {
-        _documents     = documents;
-        _versions      = versions;
-        _workflow      = workflow;
-        _currentUser   = currentUser;
+        _documents   = documents;
+        _versions    = versions;
+        _fileRefs    = fileRefs;
+        _workflow    = workflow;
+        _currentUser = currentUser;
         _notifications = notifications;
-        _publisher     = publisher;
-        _uow           = uow;
+        _publisher   = publisher;
+        _uow         = uow;
+        _storage     = storage;
+        _conversion  = conversion;
+        _logger      = logger;
     }
 
     public async Task<WorkflowSubmitResultDto> Handle(SubmitForReviewCommand request, CancellationToken ct)
@@ -87,6 +100,52 @@ public class SubmitForReviewCommandHandler : IRequestHandler<SubmitForReviewComm
         {
             var pending = WorkflowStepInstance.Create(instance.Id, step.Id, step.StepOrder, isActive: false);
             await _workflow.AddStepInstanceAsync(pending, ct);
+        }
+
+        // ── PDF review copy ────────────────────────────────────────────────────
+        // Fetch the source file, convert to PDF, and store as ReviewCopy so
+        // approvers always see an immutable rendition of what was submitted.
+        // IF a review copy already exists (uploaded manually), skip conversion.
+        var existingPdf = await _fileRefs.GetByRoleForVersionAsync(version.Id, FileRole.ReviewCopy, ct);
+        if (existingPdf is null)
+        {
+            var sourceRef = await _fileRefs.GetByRoleForVersionAsync(version.Id, FileRole.Source, ct);
+            if (sourceRef is not null)
+            {
+                _logger.LogInformation("No manual PDF provided. Attempting automatic conversion via Gotenberg for version {VersionId}", version.Id);
+                
+                try 
+                {
+                    await using var sourceStream = await _storage.DownloadAsync(sourceRef.ObjectKey, ct);
+                    await using var pdfStream    = await _conversion.ConvertToPdfAsync(sourceStream, sourceRef.FileName, ct);
+
+                    var pdfFileName = Path.ChangeExtension(sourceRef.FileName, ".pdf");
+                    var pdfResult   = await _storage.UploadAsync(pdfStream, pdfFileName, "application/pdf", document.DocumentCode, ct);
+
+                    var pdfRef = FileReference.Create(
+                        version.Id,
+                        pdfResult.StorageProvider,
+                        pdfResult.ObjectKey,
+                        pdfResult.FileName,
+                        pdfResult.FileSizeBytes,
+                        "application/pdf",
+                        pdfResult.ChecksumSha256,
+                        _currentUser.UserId,
+                        FileRole.ReviewCopy);
+
+                    await _fileRefs.AddAsync(pdfRef, ct);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Gotenberg conversion failed for version {VersionId}. Document will proceed but approvers may see source file directly.", version.Id);
+                    // We don't throw here to allow submission to proceed if the user is okay with source-only
+                    // But usually, the UI should ensure a PDF is uploaded if Gotenberg is unreliable.
+                }
+            }
+        }
+        else 
+        {
+            _logger.LogInformation("Using manually uploaded PDF review copy for version {VersionId}", version.Id);
         }
 
         await _versions.UpdateAsync(version, ct);

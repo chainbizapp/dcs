@@ -1,15 +1,21 @@
 'use client';
 
 import { useState, useEffect, use } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { acquireToken } from '@/lib/msal-config';
 import { documentsApi, workflowApi, DocumentDto, WorkflowInstanceDto } from '@/lib/api-client';
 import { ApprovalPanel } from '@/components/documents/ApprovalPanel';
+import { Header } from '@/components/shared/Header';
+import { StateBadge } from '@/components/documents/StateBadge';
+import { FileRow } from '@/components/documents/FileRow';
+import { PDFPreviewModal } from '@/components/documents/PDFPreviewModal';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
 export default function DocumentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
 
   const [document, setDocument] = useState<DocumentDto | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowInstanceDto | null>(null);
@@ -19,6 +25,11 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [previewData, setPreviewData] = useState<{ isOpen: boolean; url: string; title: string }>({
+    isOpen: false,
+    url: '',
+    title: '',
+  });
 
   useEffect(() => {
     (async () => {
@@ -31,7 +42,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
 
         // Load versions to find the active/latest version for workflow
         const versionsRes = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000'}/api/v1/documents/${id}/versions`,
+          `${API_BASE}/api/v1/documents/${id}/versions`,
           { headers: { Authorization: `Bearer ${t}` } }
         );
         if (versionsRes.ok) {
@@ -64,21 +75,68 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
     }
   };
 
+  const handleDelete = async () => {
+    if (!token || !window.confirm('คุณแน่ใจหรือไม่ว่าต้องการลบเอกสารนี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้')) {
+      return;
+    }
+
+    try {
+      await documentsApi.delete(id, token);
+      router.push('/');
+    } catch (e: any) {
+      alert(`ไม่สามารถลบเอกสารได้: ${e.message}`);
+    }
+  };
+
+  const handleDownload = async (url: string, fileName: string) => {
+    try {
+      const t = await acquireToken();
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${t}` }
+      });
+      if (!res.ok) throw new Error('Failed to download file');
+      
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = window.document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      window.document.body.appendChild(link);
+      link.click();
+      window.document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err: any) {
+      alert(`Download failed: ${err.message}`);
+    }
+  };
+
   if (loading) return <div className="p-8">Loading…</div>;
   if (error)   return <div className="p-8 text-red-600">{error}</div>;
   if (!document) return <div className="p-8">Document not found.</div>;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-gray-400 hover:text-gray-600">← Back</Link>
-          <h1 className="text-lg font-semibold text-gray-900">{document.title}</h1>
-          <StateBadge state={document.state} />
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      <Header token={token!} />
+      
+      {/* Sub-Header: Document Context */}
+      <div className="bg-white border-b border-gray-100 px-6 py-3 shadow-sm z-0">
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <Link href="/" className="text-gray-400 hover:text-gray-600 transition-colors">
+              <span className="text-lg">←</span>
+            </Link>
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-bold text-gray-900">{document.title}</h1>
+                <StateBadge state={document.state} />
+              </div>
+              <p className="text-[10px] text-gray-400 font-mono tracking-tight -mt-0.5">
+                {document.documentCode}
+              </p>
+            </div>
+          </div>
         </div>
-        <span className="text-sm text-gray-400">{document.documentCode}</span>
-      </header>
+      </div>
 
       {/* Action message */}
       {actionMessage && (
@@ -137,40 +195,96 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
                 ))}
               </div>
             )}
-          </section>
+            </section>
+            
+            {/* Custom Metadata section (for external records) */}
+            {document.metadata && Object.keys(document.metadata).length > 0 && (
+              <section className="bg-blue-50/50 rounded-lg border border-blue-100 p-4 space-y-3">
+                <h2 className="font-semibold text-blue-800 text-sm uppercase tracking-wider">External Metadata</h2>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  {Object.entries(document.metadata).map(([key, value]) => (
+                    <div key={key} className="contents">
+                      <dt className="text-blue-600/70 font-medium">{key}</dt>
+                      <dd className="text-blue-900 truncate" title={value}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
 
-          {/* Upload new version link */}
+          {/* Action buttons */}
           <div className="flex gap-2">
             <Link
               href={`/documents/${id}/upload`}
-              className="text-sm px-3 py-1.5 border rounded hover:bg-gray-50"
+              className="text-sm px-3 py-1.5 border rounded hover:bg-gray-50 bg-white"
             >
               Upload New Version
             </Link>
+            
+            {/* Delete button (only for non-effective documents) */}
+            {document?.state?.toLowerCase() !== 'effective' && (
+              <button
+                onClick={handleDelete}
+                className="text-sm px-3 py-1.5 border border-red-200 text-red-600 rounded hover:bg-red-50 bg-white"
+              >
+                Delete Document
+              </button>
+            )}
           </div>
-          <div className="pt-4 border-t border-gray-100">
-            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Primary File</h3>
+          <div className="pt-4 border-t border-gray-100 space-y-2">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Files</h3>
+
+            {/* PDF review copy */}
             {activeVersion?.file ? (
-              <div className="flex items-center gap-3 p-3 bg-blue-50 border border-blue-100 rounded-md">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-blue-900 truncate" title={activeVersion.file.fileName}>
-                    {activeVersion.file.fileName}
-                  </p>
-                  <p className="text-xs text-blue-600">
-                    {formatBytes(activeVersion.file.fileSizeBytes)} · v{activeVersion.versionLabel}
-                  </p>
-                </div>
-                <a
-                  href={`${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/download`}
-                  className="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700 transition-colors"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Download
-                </a>
-              </div>
+              <FileRow
+                label="Review Copy (PDF)"
+                file={activeVersion.file}
+                downloadUrl={`${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/download`}
+                colorClass="bg-blue-50 border-blue-100 text-blue-900"
+                badgeClass="bg-blue-600 hover:bg-blue-700"
+                hint="Immutable PDF used for review and approval"
+                onPreview={async () => {
+                  try {
+                    const t = await acquireToken();
+                    const res = await fetch(`${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/preview-url`, {
+                      headers: { Authorization: `Bearer ${t}` }
+                    });
+                    if (!res.ok) throw new Error('Failed to get preview URL');
+                    const { url } = await res.json();
+                    setPreviewData({
+                      isOpen: true,
+                      url: url,
+                      title: activeVersion.file.fileName
+                    });
+                  } catch (err: any) {
+                    alert(err.message);
+                  }
+                }}
+                onDownload={() => handleDownload(
+                  `${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/download`,
+                  activeVersion.file.objectKey ?? activeVersion.file.fileName
+                )}
+              />
             ) : (
-              <p className="text-sm text-gray-400 italic">No file uploaded for current version</p>
+              <p className="text-sm text-gray-400 italic">
+                PDF will be generated automatically when submitted for review.
+              </p>
+            )}
+
+            {/* Original Word source */}
+            {activeVersion?.sourceFile && (
+              <FileRow
+                label="Source File (Word)"
+                file={activeVersion.sourceFile}
+                downloadUrl={`${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/download?role=source`}
+                colorClass="bg-gray-50 border-gray-200 text-gray-800"
+                badgeClass="bg-gray-600 hover:bg-gray-700"
+                hint="Original editable file — used as basis for the next version"
+                onDownload={() => handleDownload(
+                  `${API_BASE}/api/v1/documents/${document.id}/versions/${activeVersion.id}/download?role=source`,
+                  activeVersion.sourceFile.objectKey ?? activeVersion.sourceFile.fileName
+                )}
+              />
             )}
           </div>
         </div>
@@ -195,31 +309,13 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
           )}
         </div>
       </main>
+
+      <PDFPreviewModal
+        isOpen={previewData.isOpen}
+        onClose={() => setPreviewData(p => ({ ...p, isOpen: false }))}
+        pdfUrl={previewData.url}
+        title={previewData.title}
+      />
     </div>
   );
-}
-
-function StateBadge({ state }: { state?: string | null }) {
-  if (!state) return null;
-  const s = state.toLowerCase();
-  const colour =
-    s === 'draft'     ? 'bg-gray-100 text-gray-700' :
-    s === 'inreview'  ? 'bg-yellow-100 text-yellow-800' :
-    s === 'approved'  ? 'bg-blue-100 text-blue-800' :
-    s === 'effective' ? 'bg-green-100 text-green-800' :
-    s === 'rejected'  ? 'bg-red-100 text-red-800' :
-    s === 'obsolete'  ? 'bg-purple-100 text-purple-800' :
-    'bg-gray-100 text-gray-600';
-
-  return (
-    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${colour}`}>
-      {state}
-    </span>
-  );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024)        return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

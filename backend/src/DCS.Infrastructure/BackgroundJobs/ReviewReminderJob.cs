@@ -105,6 +105,7 @@ public class ReviewReminderJob : BackgroundService
                 actionType:        "REVIEW_REMINDER_SENT",
                 resourceType:      "document",
                 resourceId:        doc.DocumentId,
+                resourceName:      doc.DocumentId.ToString(),
                 beforeState:       null,
                 afterState:        null,
                 correlationId:     Guid.NewGuid().ToString(),

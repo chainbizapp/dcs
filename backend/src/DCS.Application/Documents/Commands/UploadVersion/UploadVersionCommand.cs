@@ -9,8 +9,11 @@ public record UploadVersionCommand(
     Stream FileContent,
     string FileName,
     string ContentType,
-    string VersionType,   // "major" or "minor"
-    string? ChangeSummary) : IRequest<DocumentVersionDto>, IAuditableRequest
+    string? VersionType,   // "major" or "minor"
+    string? ChangeSummary,
+    Stream? PdfFileContent = null,
+    string? PdfFileName = null,
+    string? PdfContentType = null) : IRequest<DocumentVersionDto>, IAuditableRequest
 {
     public string AuditActionType   => "VERSION_UPLOADED";
     public string AuditResourceType => "Document";

@@ -4,6 +4,7 @@ using DCS.Application.Documents.Commands.UploadVersion;
 using DCS.Application.Documents.Queries.GetVersions;
 using DCS.Application.Interfaces;
 using DCS.Domain.Entities;
+using DCS.Domain.Enums;
 using DCS.Domain.Interfaces.Repositories;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -54,16 +55,18 @@ public class VersionsController : ControllerBase
     public async Task<IActionResult> Upload(
         Guid documentId,
         IFormFile file,
+        [FromForm] IFormFile? pdfFile,
         [FromForm] string versionType,
         [FromForm] string? changeSummary,
         CancellationToken ct)
     {
         if (file is null || file.Length == 0)
-            return BadRequest(new { error = "File is required." });
+            return BadRequest(new { error = "Source file is required." });
 
         try
         {
             await using var stream = file.OpenReadStream();
+            await using var pdfStream = pdfFile?.OpenReadStream();
 
             var command = new UploadVersionCommand(
                 documentId,
@@ -71,7 +74,10 @@ public class VersionsController : ControllerBase
                 file.FileName,
                 file.ContentType,
                 versionType,
-                changeSummary);
+                changeSummary,
+                pdfStream,
+                pdfFile?.FileName,
+                pdfFile?.ContentType);
 
             var version = await _mediator.Send(command, ct);
             return CreatedAtAction(nameof(GetById), new { documentId, versionId = version.Id }, version);
@@ -113,7 +119,11 @@ public class VersionsController : ControllerBase
         return version is null ? NotFound() : Ok(version);
     }
 
-    /// <summary>GET .../versions/{versionId}/download — 302 redirect to pre-signed URL.</summary>
+    /// <summary>
+    /// GET .../versions/{versionId}/download — 302 redirect to pre-signed URL.
+    /// Optional query param: ?role=source  → downloads the original Word file (owner/admin only).
+    /// Default (no param or role=review)   → downloads the PDF review copy.
+    /// </summary>
     [HttpGet("{versionId:guid}/download")]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -122,6 +132,7 @@ public class VersionsController : ControllerBase
     public async Task<IActionResult> Download(
         Guid documentId,
         Guid versionId,
+        [FromQuery] string? role,
         [FromServices] IDocumentVersionRepository versionRepo,
         [FromServices] IFileReferenceRepository   fileRefRepo,
         [FromServices] IFileStorageProvider       storage,
@@ -134,7 +145,7 @@ public class VersionsController : ControllerBase
         if (version is null || version.DocumentId != documentId)
             return NotFound();
 
-        // ── T055: Confidentiality access check before issuing pre-signed URL ──
+        // ── Confidentiality access check ──────────────────────────────────────
         var document = await HttpContext.RequestServices
             .GetRequiredService<DCS.Domain.Interfaces.Repositories.IDocumentRepository>()
             .GetByIdAsync(documentId, ct);
@@ -148,13 +159,13 @@ public class VersionsController : ControllerBase
 
         if (!HasDocumentAccess(document.ConfidentialityLevel, userPermissions))
         {
-            // Log the denied attempt for security monitoring (NFR-S-003)
             var deniedEntry = AuditLogEntry.Create(
                 currentUser.UserId,
                 currentUser.DisplayName,
                 "FILE_DOWNLOAD_DENIED",
                 "DocumentVersion",
                 versionId,
+                $"{document.DocumentCode} - {document.Title}",
                 null,
                 $"{{\"reason\":\"confidentiality_level\",\"required\":\"{document.ConfidentialityLevel}\"}}",
                 currentUser.CorrelationId,
@@ -164,21 +175,42 @@ public class VersionsController : ControllerBase
             return Forbid();
         }
 
-        var fileRef = await fileRefRepo.GetPrimaryForVersionAsync(versionId, ct);
+        // ── Resolve which file to serve ───────────────────────────────────────
+        var wantsSource = string.Equals(role, "source", StringComparison.OrdinalIgnoreCase);
+
+        // Source file download is restricted to document owners and admins
+        if (wantsSource && !userPermissions.Contains("admin:all", StringComparer.OrdinalIgnoreCase)
+                        && document.OwnerId != currentUser.UserId)
+        {
+            return Forbid();
+        }
+
+        FileReference? fileRef;
+        if (wantsSource)
+        {
+            fileRef = await fileRefRepo.GetByRoleForVersionAsync(versionId, FileRole.Source, ct);
+        }
+        else
+        {
+            // Prefer ReviewCopy (PDF); fall back to Source if PDF not yet generated
+            fileRef = await fileRefRepo.GetByRoleForVersionAsync(versionId, FileRole.ReviewCopy, ct)
+                   ?? await fileRefRepo.GetByRoleForVersionAsync(versionId, FileRole.Source,     ct);
+        }
+
         if (fileRef is null)
             return NotFound(new { error = "No file found for this version." });
 
         try
         {
-            // Write audit log entry for successful download
             var entry = AuditLogEntry.Create(
                 currentUser.UserId,
                 currentUser.DisplayName,
                 "FILE_DOWNLOADED",
                 "DocumentVersion",
                 versionId,
+                $"{document.DocumentCode} - {document.Title}",
                 null,
-                null,
+                $"{{\"role\":\"{fileRef.Role}\"}}",
                 currentUser.CorrelationId,
                 currentUser.IpAddress);
 
@@ -186,12 +218,78 @@ public class VersionsController : ControllerBase
             await uow.SaveChangesAsync(ct);
 
             var url = await storage.GetPresignedUrlAsync(fileRef.ObjectKey, TimeSpan.FromMinutes(15), ct);
-            return Redirect(url);
+            // dl=1 → attachment; objectKey already contains the document code prefix.
+            var sep = url.Contains('?') ? "&" : "?";
+            return Redirect($"{url}{sep}dl=1");
         }
         catch (Exception)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { error = "Storage provider is unavailable. Please try again later." });
         }
+    }
+
+    /// <summary>
+    /// GET .../versions/{versionId}/preview-url — returns a pre-signed URL as JSON.
+    /// This is used for standard <iframe src="..."> embedding without manual blob fetching.
+    /// </summary>
+    [HttpGet("{versionId:guid}/preview-url")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPreviewUrl(
+        Guid documentId,
+        Guid versionId,
+        [FromServices] IDocumentVersionRepository versionRepo,
+        [FromServices] IFileReferenceRepository   fileRefRepo,
+        [FromServices] IFileStorageProvider       storage,
+        [FromServices] ICurrentUserService        currentUser,
+        [FromServices] IAuditLogRepository        auditLog,
+        [FromServices] IUnitOfWork                uow,
+        CancellationToken ct)
+    {
+        var version = await versionRepo.GetByIdAsync(versionId, ct);
+        if (version is null || version.DocumentId != documentId)
+            return NotFound();
+
+        // ── Confidentiality access check ──────────────────────────────────────
+        var document = await HttpContext.RequestServices
+            .GetRequiredService<DCS.Domain.Interfaces.Repositories.IDocumentRepository>()
+            .GetByIdAsync(documentId, ct);
+
+        if (document is null)
+            return NotFound();
+
+        var userPermissions = await HttpContext.RequestServices
+            .GetRequiredService<IUserRepository>()
+            .GetUserPermissionsAsync(currentUser.UserId, ct);
+
+        if (!HasDocumentAccess(document.ConfidentialityLevel, userPermissions))
+            return Forbid();
+
+        // ── Resolve file (Prefer PDF/ReviewCopy) ───────────────────────────────
+        var fileRef = await fileRefRepo.GetByRoleForVersionAsync(versionId, FileRole.ReviewCopy, ct)
+                   ?? await fileRefRepo.GetByRoleForVersionAsync(versionId, FileRole.Source,     ct);
+
+        if (fileRef is null)
+            return NotFound(new { error = "No file found for this version." });
+
+        var url = await storage.GetPresignedUrlAsync(fileRef.ObjectKey, TimeSpan.FromMinutes(15), ct);
+
+        var entry = AuditLogEntry.Create(
+            currentUser.UserId,
+            currentUser.DisplayName,
+            "FILE_PREVIEWED",
+            "DocumentVersion",
+            versionId,
+            $"{document.DocumentCode} - {document.Title}",
+            null,
+            $"{{\"role\":\"{fileRef.Role}\"}}",
+            currentUser.CorrelationId,
+            currentUser.IpAddress);
+        await auditLog.AddAsync(entry, ct);
+        await uow.SaveChangesAsync(ct);
+
+        return Ok(new { url });
     }
 }

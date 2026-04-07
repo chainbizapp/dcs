@@ -20,4 +20,10 @@ public interface IUserRepository
     Task AddRoleAsync(UserRole userRole, CancellationToken ct = default);
     Task RemoveRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default);
     Task<bool> UserHasRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default);
+
+    /// <summary>All active users whose DepartmentId matches the given department.</summary>
+    Task<IReadOnlyList<User>> GetActiveUsersByDepartmentAsync(Guid departmentId, CancellationToken ct = default);
+
+    /// <summary>All active, non-deleted users (used for broadcast notifications / digest emails).</summary>
+    Task<IReadOnlyList<User>> GetAllActiveUsersAsync(CancellationToken ct = default);
 }

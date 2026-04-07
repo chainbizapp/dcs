@@ -15,7 +15,17 @@ public interface IAuditableRequest
     string AuditActionType  { get; }
     string AuditResourceType { get; }
     Guid   AuditResourceId   { get; }
+    string? AuditResourceName => null;
     string? AuditBeforeState { get; }
+}
+
+/// <summary>
+/// Marker interface for response objects that carry audit data (e.g. created ID)
+/// </summary>
+public interface IAuditableResult
+{
+    Guid AuditResourceId { get; }
+    string? AuditResourceName { get; }
 }
 
 /// <summary>
@@ -54,11 +64,15 @@ public class AuditBehaviour<TRequest, TResponse> : IPipelineBehavior<TRequest, T
                     ? JsonSerializer.Serialize(result)
                     : null;
 
-                // If the command doesn't know its own resource ID yet (e.g. create),
+                // If the command doesn't know its own resource ID/Name yet (e.g. create),
                 // fall back to the result if it implements IAuditableResult.
                 var resourceId = auditable.AuditResourceId != Guid.Empty
                     ? auditable.AuditResourceId
                     : (result is IAuditableResult ar ? ar.AuditResourceId : Guid.Empty);
+
+                var resourceName = !string.IsNullOrEmpty(auditable.AuditResourceName)
+                    ? auditable.AuditResourceName
+                    : (result is IAuditableResult arName ? arName.AuditResourceName : null);
 
                 var retentionMonths = 24; // default; override from SystemSettings at use-case level
 
@@ -68,6 +82,7 @@ public class AuditBehaviour<TRequest, TResponse> : IPipelineBehavior<TRequest, T
                     auditable.AuditActionType,
                     auditable.AuditResourceType,
                     resourceId,
+                    resourceName,
                     auditable.AuditBeforeState,
                     afterState,
                     _currentUser.CorrelationId,

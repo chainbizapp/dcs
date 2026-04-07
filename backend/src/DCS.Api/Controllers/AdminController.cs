@@ -86,6 +86,23 @@ public class AdminController : ControllerBase
         return CreatedAtAction(nameof(GetWorkflowTemplates), new { id = result.Id }, result);
     }
 
+    [HttpPatch("workflow-templates/{id:guid}")]
+    public async Task<IActionResult> UpdateWorkflowTemplate(Guid id,
+        [FromBody] UpdateWorkflowTemplateRequest body, CancellationToken ct)
+    {
+        var steps = body.Steps.Select(s =>
+            new WorkflowStepInput(s.StepOrder, s.Name, s.RequiredRoleId, s.QuorumType)).ToList();
+        await _mediator.Send(new UpdateWorkflowTemplateCommand(id, body.Name, body.Description, steps), ct);
+        return NoContent();
+    }
+
+    [HttpDelete("workflow-templates/{id:guid}")]
+    public async Task<IActionResult> DeleteWorkflowTemplate(Guid id, CancellationToken ct)
+    {
+        await _mediator.Send(new DeleteWorkflowTemplateCommand(id), ct);
+        return NoContent();
+    }
+
     // ─── Users ───────────────────────────────────────────────────────────────
 
     [HttpGet("users")]
@@ -110,6 +127,20 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> RemoveRole(Guid userId, Guid roleId, CancellationToken ct)
     {
         await _mediator.Send(new RemoveUserRoleCommand(userId, roleId), ct);
+        return NoContent();
+    }
+
+    [HttpPatch("users/{userId:guid}")]
+    public async Task<IActionResult> UpdateUser(Guid userId,
+        [FromBody] UpdateUserRequest body, CancellationToken ct)
+    {
+        await _mediator.Send(new UpdateUserCommand(
+            userId,
+            body.Position,
+            body.PhoneNumber,
+            body.NotificationEmail,
+            body.DepartmentId,
+            body.Alias), ct);
         return NoContent();
     }
 
@@ -150,6 +181,11 @@ public class AdminController : ControllerBase
         string? Description,
         List<WorkflowStepRequest> Steps);
 
+    public record UpdateWorkflowTemplateRequest(
+        string  Name,
+        string? Description,
+        List<WorkflowStepRequest> Steps);
+
     public record WorkflowStepRequest(
         int    StepOrder,
         string Name,
@@ -157,6 +193,13 @@ public class AdminController : ControllerBase
         DCS.Domain.Enums.QuorumType QuorumType);
 
     public record AssignRoleRequest(Guid RoleId);
+
+    public record UpdateUserRequest(
+        string  Position,
+        string? PhoneNumber,
+        string? NotificationEmail,
+        Guid?   DepartmentId,
+        string? Alias);
 
     public record UpdateSettingRequest(string Value);
 }

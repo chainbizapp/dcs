@@ -10,7 +10,7 @@ public record FileUploadResult(
 
 public interface IFileStorageProvider
 {
-    Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
+    Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default);
     Task<Stream> DownloadAsync(string objectKey, CancellationToken ct = default);
     Task DeleteAsync(string objectKey, CancellationToken ct = default);
     Task<string> GetPresignedUrlAsync(string objectKey, TimeSpan expiry, CancellationToken ct = default);

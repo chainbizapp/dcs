@@ -18,25 +18,29 @@ public class CurrentUserService : ICurrentUserService
         _httpContextAccessor.HttpContext
         ?? throw new InvalidOperationException("No HTTP context available.");
 
-    public Guid UserId
+    public Guid UserId => GetCurrentUser()?.Id ?? Guid.Empty;
+    public string DisplayName => GetCurrentUser()?.DisplayName ?? Context.User.FindFirst("name")?.Value ?? "Unknown";
+    public string? Alias => GetCurrentUser()?.Alias;
+
+    private DCS.Domain.Entities.User? GetCurrentUser()
     {
-        get
+        if (Context.Items.TryGetValue("CurrentUser", out var userObj) && userObj is DCS.Domain.Entities.User user)
         {
-            var sub = Context.User.FindFirst("sub")?.Value
-                   ?? Context.User.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")?.Value;
-
-            if (string.IsNullOrEmpty(sub)) return Guid.Empty;
-
-            // Resolve actual DB ID from the sub (Entra Subject)
-            // We use .Result because this property is not async, but the context is scoped
-            // and the repository likely has a cache or simple query.
-            var user = _userRepo.GetByEntraSubjectAsync(sub).GetAwaiter().GetResult();
-            return user?.Id ?? Guid.Empty;
+            return user;
         }
-    }
 
-    public string DisplayName =>
-        Context.User.FindFirst("name")?.Value ?? "Unknown";
+        var sub = Context.User.FindFirst("sub")?.Value
+               ?? Context.User.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")?.Value;
+
+        if (string.IsNullOrEmpty(sub)) return null;
+
+        var dbUser = _userRepo.GetByEntraSubjectAsync(sub).GetAwaiter().GetResult();
+        if (dbUser != null)
+        {
+            Context.Items["CurrentUser"] = dbUser;
+        }
+        return dbUser;
+    }
 
     public string? IpAddress =>
         Context.Connection.RemoteIpAddress?.ToString();

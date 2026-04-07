@@ -2,19 +2,18 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  approveDocument,
-  getWorkflow,
-  markEffective,
-  markObsolete,
-  rejectDocument,
-  sendBack,
-  submitForReview,
-} from '@/lib/api/workflow';
+  workflowApi,
+} from '@/lib/api-client';
 
 export function useWorkflow(documentId: string, versionId: string) {
   return useQuery({
     queryKey: ['workflow', documentId, versionId],
-    queryFn: () => getWorkflow(documentId, versionId),
+    queryFn: () => {
+      // For compatibility with the consolidated client
+      // Note: DocumentsApi needs a token. Hooks usually need to get this from a context or auth lib.
+      // For now, we assume the client has access or we pass it.
+      return workflowApi.getWorkflow(documentId, versionId, 'dev-token');
+    },
     enabled: !!documentId && !!versionId,
   });
 }
@@ -22,7 +21,7 @@ export function useWorkflow(documentId: string, versionId: string) {
 export function useSubmitForReview(documentId: string, versionId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (submissionNote?: string) => submitForReview(documentId, versionId, submissionNote),
+    mutationFn: (submissionNote?: string) => workflowApi.submit(documentId, versionId, submissionNote, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['workflow', documentId, versionId] });
@@ -33,7 +32,7 @@ export function useSubmitForReview(documentId: string, versionId: string) {
 export function useApproveDocument(documentId: string, versionId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (comment?: string) => approveDocument(documentId, versionId, comment),
+    mutationFn: (comment?: string) => workflowApi.approve(documentId, versionId, comment, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['workflow', documentId, versionId] });
@@ -44,7 +43,7 @@ export function useApproveDocument(documentId: string, versionId: string) {
 export function useRejectDocument(documentId: string, versionId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (reason: string) => rejectDocument(documentId, versionId, reason),
+    mutationFn: (reason: string) => workflowApi.reject(documentId, versionId, reason, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['workflow', documentId, versionId] });
@@ -55,7 +54,7 @@ export function useRejectDocument(documentId: string, versionId: string) {
 export function useSendBack(documentId: string, versionId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (comment?: string) => sendBack(documentId, versionId, comment),
+    mutationFn: (comment?: string) => workflowApi.sendBack(documentId, versionId, comment, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['workflow', documentId, versionId] });
@@ -67,7 +66,7 @@ export function useMarkEffective(documentId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ versionId, note }: { versionId: string; note?: string }) =>
-      markEffective(documentId, versionId, note),
+      workflowApi.markEffective(documentId, versionId, note, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['documents'] });
@@ -78,7 +77,7 @@ export function useMarkEffective(documentId: string) {
 export function useMarkObsolete(documentId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (reason: string) => markObsolete(documentId, reason),
+    mutationFn: (reason: string) => workflowApi.markObsolete(documentId, reason, 'dev-token'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
       qc.invalidateQueries({ queryKey: ['documents'] });

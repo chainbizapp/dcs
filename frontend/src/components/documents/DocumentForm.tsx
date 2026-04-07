@@ -74,6 +74,8 @@ export function DocumentForm({ onSubmit, isLoading = false, error }: DocumentFor
       errors.title = 'Title is required.';
     if (!categoryId.trim())
       errors.categoryId = 'Category is required.';
+    if (retentionMonths !== '' && (!/^\d+$/.test(retentionMonths) || parseInt(retentionMonths, 10) < 1))
+      errors.retentionMonths = 'Retention must be a whole number greater than 0.';
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
   }
@@ -115,7 +117,7 @@ export function DocumentForm({ onSubmit, isLoading = false, error }: DocumentFor
     }`;
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl space-y-2">
+    <form onSubmit={handleSubmit} noValidate className="max-w-2xl space-y-2">
       {error && (
         <div className="rounded-md bg-red-50 p-3 text-sm text-red-700 border border-red-200">
           {error}
@@ -240,8 +242,8 @@ export function DocumentForm({ onSubmit, isLoading = false, error }: DocumentFor
       {field('retentionMonths', 'Retention (months)', (
         <input
           id="retentionMonths"
-          type="number"
-          min="1"
+          type="text"
+          inputMode="numeric"
           value={retentionMonths}
           onChange={e => setRetentionMonths(e.target.value)}
           className={inputClass('retentionMonths')}

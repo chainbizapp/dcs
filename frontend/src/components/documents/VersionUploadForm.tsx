@@ -67,7 +67,7 @@ export function VersionUploadForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
       {currentVersionLabel && (
         <p className="text-sm text-gray-500">
           Current version: <span className="font-semibold">{currentVersionLabel}</span>

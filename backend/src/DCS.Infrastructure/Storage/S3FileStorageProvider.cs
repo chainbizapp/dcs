@@ -22,8 +22,7 @@ public class S3FileStorageProvider : IFileStorageProvider
         _log = log;
     }
 
-    public async Task<FileUploadResult> UploadAsync(
-        Stream content, string fileName, string contentType, CancellationToken ct = default)
+    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default)
     {
         // Compute SHA-256 checksum while uploading
         using var sha256 = SHA256.Create();

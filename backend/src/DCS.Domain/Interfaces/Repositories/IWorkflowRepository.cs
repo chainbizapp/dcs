@@ -22,5 +22,6 @@ public interface IWorkflowRepository
     Task AddTemplateAsync(WorkflowTemplate template, CancellationToken ct = default);
     Task AddWorkflowStepAsync(WorkflowStep step, CancellationToken ct = default);
     Task UpdateTemplateAsync(WorkflowTemplate template, CancellationToken ct = default);
+    Task RemoveAllStepsAsync(Guid templateId, CancellationToken ct = default);
     Task<bool> HasActiveUsageAsync(Guid templateId, CancellationToken ct = default);
 }

@@ -12,6 +12,7 @@ public class FileReference
     public long FileSizeBytes { get; private set; }
     public string MimeType { get; private set; } = default!;
     public string ChecksumSha256 { get; private set; } = default!;
+    public FileRole Role { get; private set; }
     public Guid UploadedBy { get; private set; }
     public DateTimeOffset UploadedAt { get; private set; }
 
@@ -27,7 +28,8 @@ public class FileReference
         long fileSizeBytes,
         string mimeType,
         string checksumSha256,
-        Guid uploadedBy)
+        Guid uploadedBy,
+        FileRole role = FileRole.Source)
     {
         return new FileReference
         {
@@ -39,6 +41,7 @@ public class FileReference
             FileSizeBytes   = fileSizeBytes,
             MimeType        = mimeType,
             ChecksumSha256  = checksumSha256,
+            Role            = role,
             UploadedBy      = uploadedBy,
             UploadedAt      = DateTimeOffset.UtcNow,
         };

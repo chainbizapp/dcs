@@ -27,7 +27,8 @@ public class DbContextSeedTests(DatabaseFixture fixture)
     public async Task DataSeeder_SeedsSystemRolesAndSettings()
     {
         await using var db = fixture.CreateDbContext();
-        var seeder = new DataSeeder(db, NullLogger<DataSeeder>.Instance);
+        var mandatoryDocumentSeeder = new MandatoryDocumentSeeder(db, NullLogger<MandatoryDocumentSeeder>.Instance);
+        var seeder = new DataSeeder(db, NullLogger<DataSeeder>.Instance, mandatoryDocumentSeeder);
         await seeder.SeedAsync();
 
         var roles = await db.Roles.IgnoreQueryFilters().ToListAsync();

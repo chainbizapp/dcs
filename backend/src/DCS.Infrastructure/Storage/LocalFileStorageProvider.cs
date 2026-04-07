@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using DCS.Application.Interfaces;
 using DCS.Domain.Enums;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace DCS.Infrastructure.Storage;
@@ -12,11 +13,13 @@ namespace DCS.Infrastructure.Storage;
 public class LocalFileStorageProvider : IFileStorageProvider
 {
     private readonly string _storagePath;
+    private readonly string _localBaseUrl;
     private readonly ILogger<LocalFileStorageProvider> _log;
 
-    public LocalFileStorageProvider(ILogger<LocalFileStorageProvider> log)
+    public LocalFileStorageProvider(IConfiguration configuration, ILogger<LocalFileStorageProvider> log)
     {
         _log = log;
+        _localBaseUrl = configuration["Storage:LocalBaseUrl"] ?? "http://127.0.0.1:5100";
         // Save files to a folder named "temp_storage" in the root of the project
         _storagePath = Path.Combine(Directory.GetCurrentDirectory(), "temp_storage");
         
@@ -27,12 +30,13 @@ public class LocalFileStorageProvider : IFileStorageProvider
         }
     }
 
-    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
+    public async Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default)
     {
-        // Generate a unique file name to avoid collisions
-        var fileId = Guid.NewGuid().ToString();
-        var extension = Path.GetExtension(fileName);
-        var objectKey = $"{fileId}{extension}";
+        // Use prefix (docId) if provided to make files more identifiable
+        var objectKey = !string.IsNullOrEmpty(prefix) 
+            ? $"{prefix}_{fileName}" 
+            : $"{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+            
         var fullPath = Path.Combine(_storagePath, objectKey);
 
         // Calculate checksum while uploading if possible, or after
@@ -87,9 +91,10 @@ public class LocalFileStorageProvider : IFileStorageProvider
 
     public Task<string> GetPresignedUrlAsync(string objectKey, TimeSpan expiry, CancellationToken ct = default)
     {
-        // For local development, we just return a fake URL or the object key itself
-        // The frontend would need a local "Download" endpoint to serve these files
-        return Task.FromResult($"/api/v1/storage/local/{objectKey}");
+        // Return an absolute URL so it works in both redirects (Location header) and iframe src.
+        // Percent-encode the key so Thai/non-ASCII filenames are safe in HTTP headers.
+        var encodedKey = Uri.EscapeDataString(objectKey);
+        return Task.FromResult($"{_localBaseUrl}/api/v1/storage/local/{encodedKey}");
     }
 
     public Task MoveToArchiveAsync(string objectKey, CancellationToken ct = default)

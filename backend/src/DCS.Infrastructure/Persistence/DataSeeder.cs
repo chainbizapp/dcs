@@ -12,11 +12,13 @@ public class DataSeeder
 {
     private readonly DcsDbContext _db;
     private readonly ILogger<DataSeeder> _log;
+    private readonly MandatoryDocumentSeeder _mandatoryDocumentSeeder;
 
-    public DataSeeder(DcsDbContext db, ILogger<DataSeeder> log)
+    public DataSeeder(DcsDbContext db, ILogger<DataSeeder> log, MandatoryDocumentSeeder mandatoryDocumentSeeder)
     {
         _db  = db;
         _log = log;
+        _mandatoryDocumentSeeder = mandatoryDocumentSeeder;
     }
 
     public async Task SeedAsync(CancellationToken ct = default)
@@ -30,6 +32,9 @@ public class DataSeeder
         await SeedCategoriesAsync(ct);
         await SeedDepartmentsAsync(ct);
         await _db.SaveChangesAsync(ct);
+
+        await _mandatoryDocumentSeeder.SeedAsync(ct);
+
         _log.LogInformation("Database seeding complete.");
     }
 
@@ -46,11 +51,11 @@ public class DataSeeder
         ("Document Controller",
          "Manages document lifecycle and categories",
          ["read:restricted", "doc:create", "doc:edit", "doc:submit", "doc:obsolete",
-          "audit:view", "audit:export"]),
+          "doc:delete", "audit:view", "audit:export"]),
 
         ("Document Owner",
          "Creates and owns documents",
-         ["read:confidential", "doc:create", "doc:edit", "doc:submit"]),
+         ["read:confidential", "doc:create", "doc:edit", "doc:submit", "doc:delete"]),
 
         ("Reviewer",
          "Reviews documents before approval",
@@ -82,10 +87,10 @@ public class DataSeeder
                 var currentPerms = existing.Permissions.ToHashSet();
                 var targetPerms = permissions.ToHashSet();
 
-                if (!currentPerms.SetEquals(targetPerms))
+                if (!currentPerms.SetEquals(targetPerms) || string.IsNullOrEmpty(existing.NormalizedName))
                 {
                     existing.Update(name, description, permissions.ToList());
-                    _log.LogInformation("Updated permissions for existing role: {Role}", name);
+                    _log.LogInformation("Updated role: {Role} (Refilled NormalizedName or permissions)", name);
                 }
                 continue;
             }
@@ -188,8 +193,8 @@ public class DataSeeder
 
             if (existing is not null)
             {
-                // Update existing POL category to have the template if it's missing
-                if (code == "POL" && existing.WorkflowTemplateId == null && defaultTemplate != null)
+                // Update existing category to have the default template if it's missing
+                if (existing.WorkflowTemplateId == null && defaultTemplate != null)
                 {
                     existing.Update(existing.Name, existing.Code, existing.Description, defaultTemplate.Id, existing.RetentionMonths);
                     _log.LogInformation("Updated Category {Code} with Workflow Template", code);
@@ -197,7 +202,7 @@ public class DataSeeder
                 continue;
             }
 
-            Guid? templateId = (code == "POL") ? defaultTemplate?.Id : null;
+            Guid? templateId = defaultTemplate?.Id;
             var category = DocumentCategory.Create(name, code, $"System default {name}", templateId, null, systemUserId);
             await _db.DocumentCategories.AddAsync(category, ct);
             _log.LogInformation("Seeding category: {Code} ({Name})", code, name);

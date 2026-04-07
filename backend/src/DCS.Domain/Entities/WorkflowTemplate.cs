@@ -25,5 +25,11 @@ public class WorkflowTemplate
         };
     }
 
+    public void Update(string name, string? description)
+    {
+        Name        = name;
+        Description = description;
+    }
+
     public void Delete() => DeletedAt = DateTimeOffset.UtcNow;
 }

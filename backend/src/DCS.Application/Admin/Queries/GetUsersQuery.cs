@@ -15,7 +15,11 @@ public record GetUsersQuery(
 public record UserAdminDto(
     Guid              Id,
     string            DisplayName,
+    string?           Alias,
     string            Email,
+    string?           Position,
+    string?           PhoneNumber,
+    string?           NotificationEmail,
     Guid?             DepartmentId,
     bool              IsActive,
     List<UserRoleDto> Roles
@@ -39,7 +43,11 @@ public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, PaginatedResu
         var dtos = items.Select(u => new UserAdminDto(
             u.Id,
             u.DisplayName,
+            u.Alias,
             u.Email,
+            u.Position,
+            u.PhoneNumber,
+            u.NotificationEmail,
             u.DepartmentId,
             u.IsActive,
             u.UserRoles.Select(ur => new UserRoleDto(ur.RoleId, ur.Role?.Name ?? string.Empty)).ToList()

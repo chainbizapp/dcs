@@ -11,7 +11,7 @@ public class StubFileStorageProvider : IFileStorageProvider
 {
     private readonly Dictionary<string, (byte[] Data, string FileName, string ContentType)> _store = new();
 
-    public Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
+    public Task<FileUploadResult> UploadAsync(Stream content, string fileName, string contentType, string? prefix = null, CancellationToken ct = default)
     {
         var key = $"stub/{Guid.NewGuid()}/{fileName}";
         using var ms = new MemoryStream();

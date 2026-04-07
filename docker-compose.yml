@@ -32,6 +32,8 @@ services:
     depends_on:
       dcs-db:
         condition: service_healthy
+      gotenberg:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8080/health/live || exit 1"]
       interval: 10s
@@ -50,6 +52,14 @@ services:
     depends_on:
       dcs-api:
         condition: service_healthy
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    ports:
+      - "3002:3000"
+    command:
+      - "gotenberg"
+      - "--libreoffice-restart-after=10"   # restart LibreOffice every 10 conversions to avoid memory leaks
 
 volumes:
   dcs_pgdata:

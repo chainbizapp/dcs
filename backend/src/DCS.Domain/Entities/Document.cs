@@ -13,6 +13,7 @@ public class Document
     public Guid OwnerId { get; private set; }
     public string ConfidentialityLevel { get; private set; } = default!;
     public string[] Tags { get; private set; } = Array.Empty<string>();
+    public Dictionary<string, string> Metadata { get; private set; } = new();
     public DateOnly? EffectiveDate { get; private set; }
     public DateOnly? ReviewDueDate { get; private set; }
     public DateOnly? RetentionExpiresAt { get; private set; }
@@ -56,6 +57,7 @@ public class Document
             OwnerId             = ownerId,
             ConfidentialityLevel = confidentialityLevel,
             Tags                = tags,
+            Metadata            = new Dictionary<string, string>(),
             EffectiveDate       = effectiveDate,
             ReviewDueDate       = reviewDueDate,
             RetentionExpiresAt  = retentionMonths.HasValue
@@ -95,6 +97,12 @@ public class Document
     {
         ActiveVersionId = versionId;
         UpdatedAt       = DateTimeOffset.UtcNow;
+    }
+
+    public void SetMetadata(Dictionary<string, string> metadata)
+    {
+        Metadata  = metadata ?? new();
+        UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     public void SoftDelete(Guid deletedBy)

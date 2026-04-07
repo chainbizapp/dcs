@@ -76,8 +76,8 @@ export function AuditLogTable({ entries, loading }: Props) {
             <span className="text-gray-700 truncate" title={entry.actor.displayName}>
               {entry.actor.displayName}
             </span>
-            <span className="text-gray-500 font-mono text-xs truncate" title={entry.resourceId}>
-              {entry.resourceType}: {entry.resourceId.slice(0, 8)}…
+            <span className="text-gray-700 truncate" title={entry.resourceName ?? entry.resourceId}>
+              {entry.resourceName ?? `${entry.resourceType}: ${entry.resourceId.slice(0, 8)}…`}
             </span>
             <span className="text-gray-400 text-xs font-mono">
               {entry.ipAddress ?? '—'}

@@ -47,6 +47,7 @@ public class GetAuditLogQueryHandler : IRequestHandler<GetAuditLogQuery, Paginat
             a.ActionType,
             a.ResourceType,
             a.ResourceId,
+            a.ResourceName,
             a.BeforeState,
             a.AfterState,
             a.CorrelationId,

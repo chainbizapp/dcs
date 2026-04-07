@@ -29,7 +29,7 @@ public class GetVersionsQueryHandler :
 
     public async Task<IReadOnlyList<DocumentVersionDto>> Handle(GetVersionsQuery request, CancellationToken ct)
     {
-        var _ = await _documents.GetByIdAsync(request.DocumentId, ct)
+        var document = await _documents.GetByIdAsync(request.DocumentId, ct)
                 ?? throw new NotFoundException("Document", request.DocumentId);
 
         var versions = await _versions.GetAllForDocumentAsync(request.DocumentId, ct);
@@ -43,16 +43,19 @@ public class GetVersionsQueryHandler :
         }
 
         return versions.Select(v =>
-            DocumentMapper.ToVersionDto(v, creators.GetValueOrDefault(v.CreatedBy, "Unknown"))).ToList();
+            DocumentMapper.ToVersionDto(v, creators.GetValueOrDefault(v.CreatedBy, "Unknown"), document.DocumentCode, document.Title)).ToList();
     }
 
     public async Task<DocumentVersionDto?> Handle(GetVersionByIdQuery request, CancellationToken ct)
     {
+        var document = await _documents.GetByIdAsync(request.DocumentId, ct);
+        if (document is null) return null;
+
         var version = await _versions.GetByIdAsync(request.VersionId, ct);
         if (version is null || version.DocumentId != request.DocumentId)
             return null;
 
         var creator = await _users.GetByIdAsync(version.CreatedBy, ct);
-        return DocumentMapper.ToVersionDto(version, creator?.DisplayName ?? string.Empty);
+        return DocumentMapper.ToVersionDto(version, creator?.DisplayName ?? string.Empty, document.DocumentCode, document.Title);
     }
 }

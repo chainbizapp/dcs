@@ -4,6 +4,7 @@ public class Role
 {
     public Guid Id { get; private set; }
     public string Name { get; private set; } = default!;
+    public string NormalizedName { get; private set; } = default!;
     public string? Description { get; private set; }
     public List<string> Permissions { get; private set; } = new();
     public bool IsSystem { get; private set; }
@@ -18,20 +19,22 @@ public class Role
     {
         return new Role
         {
-            Id          = Guid.NewGuid(),
-            Name        = name,
-            Description = description,
-            Permissions = permissions.ToList(),
-            IsSystem    = isSystem,
-            CreatedBy   = createdBy,
-            CreatedAt   = DateTimeOffset.UtcNow,
+            Id             = Guid.NewGuid(),
+            Name           = name,
+            NormalizedName = name.ToUpperInvariant(),
+            Description    = description,
+            Permissions    = permissions.ToList(),
+            IsSystem       = isSystem,
+            CreatedBy      = createdBy,
+            CreatedAt      = DateTimeOffset.UtcNow,
         };
     }
 
     public void Update(string name, string? description, IEnumerable<string> permissions)
     {
-        Name        = name;
-        Description = description;
-        Permissions = permissions.ToList();
+        Name           = name;
+        NormalizedName = name.ToUpperInvariant();
+        Description    = description;
+        Permissions    = permissions.ToList();
     }
 }

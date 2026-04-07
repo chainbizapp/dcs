@@ -27,6 +27,7 @@ public class DocumentConfiguration : IEntityTypeConfiguration<Document>
                 (c1, c2) => c1 != null && c2 != null && c1.SequenceEqual(c2),
                 c => c.Aggregate(0, (a, v) => HashCode.Combine(a, v.GetHashCode())),
                 c => c.ToArray()));
+        builder.Property(d => d.Metadata).HasColumnName("metadata").HasColumnType("jsonb").IsRequired();
         builder.Property(d => d.EffectiveDate).HasColumnName("effective_date");
         builder.Property(d => d.ReviewDueDate).HasColumnName("review_due_date");
         builder.Property(d => d.RetentionExpiresAt).HasColumnName("retention_expires_at");

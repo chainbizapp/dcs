@@ -7,7 +7,11 @@ public class User
     public Guid Id { get; private set; }
     public string EntraSubject { get; private set; } = default!;
     public string DisplayName { get; private set; } = default!;
+    public string? Alias { get; private set; }
     public string Email { get; private set; } = default!;
+    public string? Position { get; private set; }
+    public string? PhoneNumber { get; private set; }
+    public string? NotificationEmail { get; private set; }
     public AccountType AccountType { get; private set; }
     public Guid? DepartmentId { get; private set; }
     public bool IsActive { get; private set; }
@@ -38,6 +42,15 @@ public class User
     {
         DisplayName = displayName;
         Email       = email;
+    }
+    
+    public void UpdateDetails(string position, string? phoneNumber, string? notificationEmail, Guid? departmentId, string? alias)
+    {
+        Position          = position;
+        PhoneNumber       = phoneNumber;
+        NotificationEmail = notificationEmail;
+        DepartmentId      = departmentId;
+        Alias             = alias;
     }
 
     public void RecordLogin() => LastLoginAt = DateTimeOffset.UtcNow;

@@ -9,6 +9,7 @@ public record AuditLogEntryDto(
     string ActionType,
     string ResourceType,
     Guid ResourceId,
+    string? ResourceName,
     string? BeforeState,
     string? AfterState,
     string CorrelationId,
